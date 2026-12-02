@@ -6,6 +6,7 @@ import {
   HttpStatus,
 } from '@nestjs/common'
 import { randomUUID } from 'crypto'
+import type { PrismaClient } from '@prisma/client'
 import { PDFParse } from 'pdf-parse'
 import { decrypt } from '@orh/crypto'
 import { PrismaService } from '../prisma/prisma.service'
@@ -38,6 +39,30 @@ const MAX_CHUNKS = 300
 const RRF_K = 60
 const FETCH_TIMEOUT_MS = 20_000
 const FETCH_MAX_BYTES = 1_000_000 // 1 MiB
+
+// pgvector >= 0.5 mới có GUC `hnsw.ef_search`; mặc định 40 trả thiếu row khi
+// query có WHERE theo workspace/embeddingSpace. 200 khớp đo trên 0.8.7: 8/8.
+const DEFAULT_HNSW_EF_SEARCH = 200
+
+function hnswEfSearch(): number {
+  const raw = Number(process.env.RAG_HNSW_EF_SEARCH ?? DEFAULT_HNSW_EF_SEARCH)
+  if (!Number.isFinite(raw)) return DEFAULT_HNSW_EF_SEARCH
+  return Math.min(1000, Math.max(1, Math.trunc(raw)))
+}
+
+/**
+ * Cluster chạy pgvector < 0.5 thì không có GUC `hnsw.ef_search`: ghi nhớ để các
+ * lần dense search sau bỏ luôn câu set thay vì trả lỗi. `null` = chưa biết.
+ */
+let efSearchSupported: boolean | null = null
+
+/** PostgreSQL 42704 — `unrecognized configuration parameter`. */
+function isUndefinedConfigurationParameter(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const e = err as { code?: unknown; meta?: { code?: unknown; message?: unknown } }
+  if (e.meta?.code === '42704' || e.code === '42704') return true
+  return /unrecognized configuration parameter/i.test(String(e.meta?.message ?? ''))
+}
 
 /** Trích JSON object/array đầu tiên trong text LLM (best-effort). */
 function extractJson(text: string): any | null {
@@ -822,7 +847,19 @@ export class RagService {
       throw new BadRequestException('Thiếu embedding namespace cho dense search.')
     }
     const literal = `[${vector.map((v) => v.toFixed(6)).join(',')}]`
-    const rows = await this.prisma.$queryRawUnsafe<
+    // HNSW chỉ trả về `hnsw.ef_search` ứng viên TRƯỚC khi áp WHERE workspace/space,
+    // nên nâng lên 200 để đủ top-K. Hai điều kiện bắt buộc để nó THỰC SỰ có hiệu lực:
+    //  1. pgvector đăng ký GUC `hnsw.ef_search` lúc library được nạp vào session. Trên
+    //     connection mới, `SET hnsw.ef_search` KHÔNG báo lỗi mà tạo placeholder rỗng —
+    //     thiết lập bị bỏ qua âm thầm. Cast `'[0]'::vector` trong cùng câu lệnh buộc
+    //     library nạp trước khi `set_config` chạy.
+    //  2. `set_config(..., true)` là LOCAL: phải nằm trong cùng transaction với query.
+    // Nếu cluster chạy pgvector < 0.5 (không có GUC), câu lệnh lỗi → chạy lại không có
+    // thiết lập đó thay vì làm hỏng dense search.
+    const efSearch = hnswEfSearch()
+    const runQuery = (client: {
+      $queryRawUnsafe: PrismaClient['$queryRawUnsafe']
+    }): Promise<
       Array<{
         id: string
         documentId: string
@@ -831,8 +868,9 @@ export class RagService {
         modality: string
         score: number
       }>
-    >(
-      `SELECT c."id", c."documentId", d."title" AS "documentTitle", c."content", c."modality",
+    > =>
+      client.$queryRawUnsafe(
+        `SELECT c."id", c."documentId", d."title" AS "documentTitle", c."content", c."modality",
               1 - (c."embedding" <=> $1::vector) AS "score"
        FROM "chunks" c
        JOIN "documents" d ON d."id" = c."documentId"
@@ -840,11 +878,40 @@ export class RagService {
          AND c."embedding" IS NOT NULL AND d."status" = 'ready'
        ORDER BY c."embedding" <=> $1::vector
        LIMIT $4`,
-      literal,
-      workspaceId,
-      space,
-      limit,
-    )
+        literal,
+        workspaceId,
+        space,
+        limit,
+      )
+
+    if (efSearchSupported === false) return this.mapDenseRows(await runQuery(this.prisma))
+
+    try {
+      const rows = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRawUnsafe(
+          `SELECT set_config('hnsw.ef_search', $1, true) AS "efSearch", '[0]'::vector::text AS "pgvectorLoaded"`,
+          String(efSearch),
+        )
+        return runQuery(tx)
+      })
+      return this.mapDenseRows(rows)
+    } catch (err) {
+      if (!isUndefinedConfigurationParameter(err)) throw err
+      efSearchSupported = false
+      return this.mapDenseRows(await runQuery(this.prisma))
+    }
+  }
+
+  private mapDenseRows(
+    rows: Array<{
+      id: string
+      documentId: string
+      documentTitle: string
+      content: string
+      modality: string
+      score: number
+    }>,
+  ): RetrievedChunk[] {
     return rows.map((r) => ({ ...r, modality: r.modality as RetrievedChunk['modality'] }))
   }
 
