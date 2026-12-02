@@ -118,6 +118,8 @@ export interface AgentRunResponse {
   toolCalls: AgentToolCall[]
   /** Có mặt khi server tự chuyển sang provider dự phòng (combo key) */
   fallback?: { from: string; to: string }
+  /** Provider từ chối payload tools → lần chạy này không có web_search */
+  degraded?: boolean
 }
 
 /* ─── RAG / Kho tri thức ───────────────────────────────────────────── */

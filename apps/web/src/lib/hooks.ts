@@ -344,11 +344,19 @@ export async function sendAgentRun(
   provider: string,
   messages: ChatMessage[],
   model?: string,
-  opts?: { maxTurns?: number; tools?: string[]; maxTokens?: number; outputMode?: 'content' | 'json' },
+  opts?: {
+    maxTurns?: number
+    tools?: string[]
+    maxTokens?: number
+    outputMode?: 'content' | 'json'
+    /** huỷ request đang bay (nút Huỷ) — tránh UI kẹt chờ */
+    signal?: AbortSignal
+  },
 ): Promise<AgentRunResponse> {
   // Chỉ gửi role+content — xem chú thích ở sendAiChat.
   const clean = messages.map((m) => ({ role: m.role, content: m.content }))
-  return api.post<AgentRunResponse>('/ai/agent/run', { provider, messages: clean, model, ...opts })
+  const { signal, ...body } = opts ?? {}
+  return api.post<AgentRunResponse>('/ai/agent/run', { provider, messages: clean, model, ...body }, signal)
 }
 
 /* ─── Nhật ký chat AI Pro ─────────────────────────────────────────── */

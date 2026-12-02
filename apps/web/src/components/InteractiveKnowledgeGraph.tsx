@@ -37,6 +37,7 @@ import {
   type MixedNiche,
 } from '../lib/hooks'
 import { ApiError } from '../lib/api'
+import { runScanTask, scanPercent, formatElapsed, formatRemaining, scanSlowHint } from '../lib/scan-run'
 import { AiModelSelector } from './AiModelSelector'
 
 export interface GraphNode {
@@ -345,6 +346,12 @@ export function InteractiveKnowledgeGraph() {
   const [scanning, setScanning] = useState(false)
   const [scanError, setScanError] = useState<string | null>(null)
   const [scanNotice, setScanNotice] = useState<string | null>(null)
+  // Tiến độ: mốc bắt đầu + số giây đã chạy (tick mỗi giây khi đang quét)
+  const [scanStartedAt, setScanStartedAt] = useState<number | null>(null)
+  const [scanElapsedMs, setScanElapsedMs] = useState(0)
+  const scanAbortRef = useRef<AbortController | null>(null)
+  // Provider/model thực tế của lần quét gần nhất (kể cả khi server tự fallback)
+  const [scanUsed, setScanUsed] = useState<{ provider: string; model?: string; degraded?: boolean; fallback?: { from: string; to: string } } | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
   const [aiInsight, setAiInsight] = useState<string | null>(null)
   const [aiInsightFor, setAiInsightFor] = useState<string | null>(null)
@@ -400,6 +407,20 @@ export function InteractiveKnowledgeGraph() {
   const setStep = (id: string, patch: Partial<ScanStep>) =>
     setScanSteps((prev) => (prev ? prev.map((s) => (s.id === id ? { ...s, ...patch } : s)) : prev))
 
+  // Đồng hồ đếm giây trong lúc quét: quét thật mất ~2,5 phút, không có phản hồi
+  // thì người dùng tưởng treo và bấm lại nhiều lần.
+  useEffect(() => {
+    if (!scanning || scanStartedAt === null) return
+    setScanElapsedMs(Date.now() - scanStartedAt)
+    const id = setInterval(() => setScanElapsedMs(Date.now() - scanStartedAt), 1000)
+    return () => clearInterval(id)
+  }, [scanning, scanStartedAt])
+
+  /** Nút Huỷ: abort request đang bay → runScanTask settle → finally mở lại nút. */
+  const cancelScan = () => {
+    scanAbortRef.current?.abort()
+  }
+
   /** Agent research trend MMO 2026 → đề xuất ngách mới → trộn server-side → vẽ lên graph. */
   const handleScan = async () => {
     if (scanning) return
@@ -415,12 +436,13 @@ export function InteractiveKnowledgeGraph() {
       { id: 'diversify', label: 'Đa dạng hóa MMR', hint: `top ${SCAN_TOP_K}, topicCap=2, λ=0.55`, status: 'pending' },
       { id: 'human', label: 'Chờ bạn duyệt', hint: 'human-in-the-loop: chọn ngách để dùng', status: 'pending' },
     ])
-    // Guard: timeout toàn bộ vòng quét (race — request nền không abort được qua api.post)
-    const withTimeout = <T,>(p: Promise<T>, ms: number, label: string): Promise<T> =>
-      Promise.race([
-        p,
-        new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`${label} quá ${ms / 60000} phút (guard timeout) — hãy bấm quét lại.`)), ms)),
-      ])
+    // Guard: trần thời gian + huỷ thật — runScanTask không bao giờ reject, nên
+    // khối finally luôn chạy và nút quét luôn được mở lại kể cả khi provider lỗi.
+    const abort = new AbortController()
+    scanAbortRef.current = abort
+    setScanStartedAt(Date.now())
+    setScanElapsedMs(0)
+    setScanUsed(null)
     try {
       // B1 — PERCEIVE (tool đọc, luôn cho phép): lấy danh sách đã dùng MỚI NHẤT
       let used: UsedNiche[] = usedNiches
@@ -433,32 +455,59 @@ export function InteractiveKnowledgeGraph() {
       setStep('context', { status: 'done', detail: `${used.length} ngách đã dùng · ${nodes.length} node trên graph` })
       // B2 — PROPOSE: agent research trend MMO 2026
       setStep('propose', { status: 'running' })
-      const res = await withTimeout(
-        sendAgentRun(
-          provider,
-          [
-            {
-              role: 'user' as const,
-              content: buildNicheScanPrompt(
-                nodes.map((n) => n.label),
-                nodes.map((n) => n.id),
-                used.map((u) => u.label),
-              ),
-            },
-          ],
-          model || undefined,
-          // maxTokens 8000: model reasoning (claude-opus-5.5) dùng ~2-3k tokens cho
-          // reasoning, chỉ còn ~1k cho JSON output → 4096 cũ khiến JSON bị cắt cụt,
-          // parse fail với lỗi "AI không trả về danh sách ngách hợp lệ".
-          { maxTurns: SCAN_MAX_TURNS, tools: ['web_search', 'fetch_url', 'get_current_time'], maxTokens: 8000, outputMode: 'json' },
-        ),
-        SCAN_TIMEOUT_MS,
-        'Vòng quét',
-      )
+      const outcome = await runScanTask({
+        task: () =>
+          sendAgentRun(
+            provider,
+            [
+              {
+                role: 'user' as const,
+                content: buildNicheScanPrompt(
+                  nodes.map((n) => n.label),
+                  nodes.map((n) => n.id),
+                  used.map((u) => u.label),
+                ),
+              },
+            ],
+            model || undefined,
+            // maxTokens 8000: model reasoning (claude-opus-5.5) dùng ~2-3k tokens cho
+            // reasoning, chỉ còn ~1k cho JSON output → 4096 cũ khiến JSON bị cắt cụt,
+            // parse fail với lỗi "AI không trả về danh sách ngách hợp lệ".
+            { maxTurns: SCAN_MAX_TURNS, tools: ['web_search', 'fetch_url', 'get_current_time'], maxTokens: 8000, outputMode: 'json', signal: abort.signal },
+          ),
+        timeoutMs: SCAN_TIMEOUT_MS,
+        signal: abort.signal,
+        label: 'Vòng quét',
+      })
+      // `in` thay vì `!outcome.ok`: tsconfig của apps/web có strict:false nên
+      // discriminant boolean không thu hẹp kiểu (kiểm chứng bằng tsc).
+      if (!('value' in outcome)) {
+        if (outcome.cancelled) {
+          // Người dùng bấm Huỷ — không phải lỗi, chỉ dừng vòng quét
+          setScanNotice('Đã huỷ vòng quét. Bấm "AI Quét Ngách Tối Ưu" để chạy lại.')
+          setScanSteps((prev) =>
+            prev ? prev.map((s) => (s.status === 'running' ? { ...s, status: 'pending' as const } : s)) : prev,
+          )
+          return
+        }
+        // Quá hạn / lỗi: huỷ request còn treo để không có setState sau khi đã thoát
+        abort.abort()
+        throw new Error(outcome.error)
+      }
+      const res = outcome.value
       const parsed = extractJsonArray(res.content)
+      const nm = (id: string) => providers.find((p) => p.id === id)?.name ?? id
+      // Provider/model thực tế đã chạy (server có thể tự fallback hoặc bỏ tools)
+      setScanUsed({ provider: res.provider, model: res.model, degraded: res.degraded, fallback: res.fallback })
       if (res.fallback) {
-        const nm = (id: string) => providers.find((p) => p.id === id)?.name ?? id
         setScanNotice(`${nm(res.fallback.from)} gặp lỗi nên đã tự động chuyển sang ${nm(res.fallback.to)}.`)
+      }
+      if (res.degraded) {
+        setScanNotice((prev) =>
+          prev
+            ? `${prev} Lần quét này chạy không có tool web_search (provider từ chối payload tools) nên dữ liệu có thể kém tươi mới.`
+            : 'Provider từ chối payload tools nên lần quét này chạy không có web_search — dữ liệu có thể kém tươi mới.',
+        )
       }
       if (!parsed || parsed.length === 0) {
         throw new Error('AI không trả về danh sách ngách hợp lệ. Hãy bấm quét lại.')
@@ -517,6 +566,8 @@ export function InteractiveKnowledgeGraph() {
         err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Quét ngách thất bại. Hãy thử lại.',
       )
     } finally {
+      scanAbortRef.current = null
+      setScanStartedAt(null)
       setScanning(false)
     }
   }
@@ -907,8 +958,27 @@ export function InteractiveKnowledgeGraph() {
           className="py-2.5 px-4 rounded-lg bg-gradient-to-r from-brand-emerald to-brand-cyan text-dark-950 font-bold text-xs flex items-center gap-2 hover:opacity-95 shadow-glow-emerald transition-all disabled:opacity-60 disabled:cursor-wait"
         >
           {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <ScanSearch className="w-4 h-4" />}
-          <span>{scanning ? 'AI đang quét trend & tìm ngách...' : 'AI Quét Ngách Tối Ưu'}</span>
+          <span>{scanning ? `AI đang quét… ${formatElapsed(scanElapsedMs)}` : scanSteps ? 'AI Quét Lại Ngách Tối Ưu' : 'AI Quét Ngách Tối Ưu'}</span>
         </button>
+        {scanning && (
+          <button
+            onClick={cancelScan}
+            className="py-2.5 px-3 rounded-lg border border-red-500/40 text-red-300 text-xs font-medium flex items-center gap-1.5 hover:bg-red-950/40 hover:text-red-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400/60 transition-all"
+            aria-label="Huỷ vòng quét đang chạy"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span>Huỷ</span>
+          </button>
+        )}
+        {!scanning && (scanError || scanNotice) && (
+          <button
+            onClick={handleScan}
+            className="py-2.5 px-3 rounded-lg border border-brand-cyan/40 text-brand-cyan text-xs font-medium flex items-center gap-1.5 hover:bg-brand-cyan/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan/60 transition-all"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Thử lại</span>
+          </button>
+        )}
         {aiNodes.length > 0 && (
           <button
             onClick={clearAiNodes}
@@ -924,6 +994,36 @@ export function InteractiveKnowledgeGraph() {
             : 'Kết nối key AI ở Cài đặt → AI Pro để bật quét ngách.'}
         </span>
       </div>
+      {/* Tiến độ vòng quét: % theo bước + thời gian đã chạy + cảnh báo chậm */}
+      {scanning && (
+        <div className="mt-3 p-3 rounded-xl bg-dark-900/60 border border-brand-emerald/20">
+          <div className="flex items-center justify-between gap-3 text-[11px] mb-2">
+            <span className="text-slate-300 font-semibold">
+              Đang quét trend &amp; tìm ngách… {scanPercent(scanSteps)}%
+            </span>
+            <span className="text-slate-400 tabular-nums" aria-live="polite">
+              {formatElapsed(scanElapsedMs)} · {formatRemaining(scanElapsedMs, SCAN_TIMEOUT_MS)}
+            </span>
+          </div>
+          <div
+            className="h-1.5 rounded-full bg-white/10 overflow-hidden"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={scanPercent(scanSteps)}
+            aria-label="Tiến độ vòng quét ngách"
+          >
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-brand-emerald to-brand-cyan transition-[width] duration-700 ease-out"
+              style={{ width: `${scanPercent(scanSteps)}%` }}
+            />
+          </div>
+          {scanSlowHint(scanElapsedMs) && (
+            <p className="text-[10px] text-amber-300/90 mt-2">{scanSlowHint(scanElapsedMs)}</p>
+          )}
+        </div>
+      )}
+
       {scanError && (
         <div className="mt-3 p-3 rounded-lg bg-red-950/30 border border-red-500/30 text-red-200 text-xs flex items-start gap-2">
           <span className="font-bold shrink-0">⚠</span>

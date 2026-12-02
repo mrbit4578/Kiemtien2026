@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common'
 import { APP_GUARD } from '@nestjs/core'
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler'
 import { ApiKeyGuard } from './common/api-key.guard'
+import { HealthModule } from './health/health.module'
 import { PrismaModule } from './prisma/prisma.module'
 import { AuditModule } from './audit/audit.module'
 import { AuthModule } from './auth/auth.module'
@@ -25,6 +26,7 @@ import { McpModule } from './mcp/mcp.module'
   imports: [
     // Rate limit mặc định toàn app: 100 req/phút; endpoint nhạy cảm (auth) siết riêng
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 100 }]),
+    HealthModule,
     PrismaModule,
     AuditModule,
     AuthModule,

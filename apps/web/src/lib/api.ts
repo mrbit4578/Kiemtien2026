@@ -10,6 +10,9 @@
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000'
 
+/** Trần thời gian một request (ms). Backend treo → nhánh lỗi, không quay mãi. */
+const REQUEST_TIMEOUT_MS = 20_000
+
 export class ApiError extends Error {
   /** HTTP status; 0 = không kết nối được tới server (network error) */
   status: number
@@ -37,11 +40,17 @@ async function request<T>(
   body?: unknown,
   /** true → body là FormData, không set Content-Type để browser tự thêm boundary */
   asForm?: boolean,
+  /** huỷ request đang bay (nút Huỷ / unmount) — tránh UI treo chờ mãi */
+  signal?: AbortSignal,
 ): Promise<T> {
   let res: Response
   try {
+    // Trần thời gian: nếu backend treo, UI phải rơi vào nhánh lỗi có nút thử lại
+    // thay vì quay "Đang tải…" mãi. Gọi bên ngoài vẫn truyền signal để huỷ được.
+    const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     res = await fetch(`${API_BASE_URL}${path}`, {
       method,
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       // Quan trọng: gửi session cookie để backend nhận diện workspace
       credentials: 'include',
       headers: asForm ? undefined : { 'Content-Type': 'application/json' },
@@ -52,7 +61,14 @@ async function request<T>(
             : JSON.stringify(body)
           : undefined,
     })
-  } catch {
+  } catch (err) {
+    const name = (err as { name?: string })?.name
+    if (name === 'AbortError') {
+      throw new ApiError(0, 'Đã huỷ yêu cầu.')
+    }
+    if (name === 'TimeoutError') {
+      throw new ApiError(0, 'Máy chủ không phản hồi kịp. Kiểm tra backend rồi bấm thử lại.')
+    }
     throw new ApiError(
       0,
       'Không kết nối được tới API. Kiểm tra backend có đang chạy và NEXT_PUBLIC_API_URL.',
@@ -86,8 +102,9 @@ async function request<T>(
 }
 
 export const api = {
-  get: <T>(path: string) => request<T>(path, 'GET'),
-  post: <T>(path: string, body?: unknown) => request<T>(path, 'POST', body),
+  get: <T>(path: string, signal?: AbortSignal) => request<T>(path, 'GET', undefined, false, signal),
+  post: <T>(path: string, body?: unknown, signal?: AbortSignal) =>
+    request<T>(path, 'POST', body, false, signal),
   put: <T>(path: string, body?: unknown) => request<T>(path, 'PUT', body),
   patch: <T>(path: string, body?: unknown) => request<T>(path, 'PATCH', body),
   del: <T>(path: string) => request<T>(path, 'DELETE'),

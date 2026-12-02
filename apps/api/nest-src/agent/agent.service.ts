@@ -42,6 +42,24 @@ import { WooCommerceService } from '../woocommerce/woocommerce.service'
  *   Docker sandbox như Strix nên port đúng phần an toàn).
  * - Audit chỉ log metadata (số turn, tên tool), không log nội dung chat.
  */
+/**
+ * Chọn model thực sự gửi lên provider.
+ *
+ * - Đang chạy provider dự phòng (`fallback`): bỏ model của UI — nó thuộc provider
+ *   chính, gateway dự phòng sẽ trả 400 invalid_request.
+ * - Model được yêu cầu phải nằm trong danh sách của provider đang chạy; không thì
+ *   dùng defaultModel. Tên model của gateway khác (VD: `openai/gpt-oss-120b` của
+ *   Groq gửi sang VyceAI) là nguồn lỗi 400 đã thấy trên production.
+ */
+export function pickAgentModel(
+  requested: string | undefined,
+  runMeta: Pick<AiProviderMeta, 'models' | 'defaultModel'>,
+  fallback: { from: string; to: string } | null,
+): string {
+  const wanted = fallback ? '' : (requested?.trim() ?? '')
+  return wanted && runMeta.models.includes(wanted) ? wanted : runMeta.defaultModel
+}
+
 @Injectable()
 export class AgentService {
   constructor(
@@ -190,12 +208,22 @@ export class AgentService {
     let cur = primary
     let fbInfo = primary.fallback
     let lastErr: unknown = null
+    // Chuỗi provider đã thử + lỗi của từng provider — KHÔNG fallback âm thầm:
+    // lỗi trả về phải nói rõ provider chính lỗi gì và đã tự chuyển sang provider nào.
+    const attempts: Array<{ name: string; message: string }> = []
     for (;;) {
       try {
         return await this.runOnce(workspaceId, dto, ip, cur.meta, cur.apiKey, cur.connId, fbInfo)
       } catch (err) {
         if (!this.isProviderSideError(err)) throw err
         lastErr = err
+        attempts.push({
+          name: cur.meta.name,
+          message: (err instanceof Error ? err.message : String(err))
+            .split(cur.apiKey)
+            .join('[redacted]')
+            .slice(0, 200),
+        })
       }
       // Tìm provider dự phòng KẾ TIẾP đã kết nối trước khi chạy lại
       // (tránh chạy lại provider vừa lỗi khi key dự phòng chưa có)
@@ -216,8 +244,12 @@ export class AgentService {
     }
     const msg = lastErr instanceof Error ? lastErr.message : String(lastErr)
     const safe = msg.split(cur.apiKey).join('[redacted]').slice(0, 500)
+    const chain =
+      attempts.length > 1
+        ? ` Chuỗi đã thử: ${attempts.map((a) => `${a.name} → ${a.message}`).join(' | ')}`
+        : ''
     throw new HttpException(
-      `Agent chạy lỗi qua ${cur.meta.name}: ${safe}`,
+      `Agent chạy lỗi qua ${cur.meta.name}: ${safe}${chain}`,
       HttpStatus.BAD_GATEWAY,
     )
   }
@@ -253,9 +285,10 @@ export class AgentService {
       tools = tools.filter((t) => allow.has(t.name))
     }
 
-    // Đã fallback sang provider khác → dùng defaultModel của provider đó
-    // (model user chọn có thể không tồn tại ở provider dự phòng)
-    const model = fallback ? runMeta.defaultModel : dto.model?.trim() || runMeta.defaultModel
+    // Model phải thuộc provider đang chạy: UI có thể gửi model của provider vừa
+    // đổi (VD: chọn Groq rồi chuyển VyceAI) → gateway trả 400 invalid_request.
+    // Không khớp danh sách model của provider thì dùng defaultModel của nó.
+    const model = pickAgentModel(dto.model, runMeta, fallback)
     const maxTokens = dto.maxTokens ?? 2048
     const backend = this.buildBackend(runMeta.kind, runMeta.baseUrl, apiKey, model, maxTokens)
 
@@ -315,6 +348,7 @@ export class AgentService {
           output: t.output,
         })),
         ...(fallback ? { fallback } : {}),
+        ...(result.degraded ? { degraded: true } : {}),
       }
     } catch (err) {
       if (err instanceof HttpException) throw err
