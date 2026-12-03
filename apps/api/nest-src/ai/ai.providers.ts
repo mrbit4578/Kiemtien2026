@@ -116,8 +116,8 @@ export const SUPPORTED_PROVIDERS: AiProviderMeta[] = [
     id: 'apmix',
     name: 'Apmix',
     keyUrl: 'https://apmix.ai/dashboard',
-    models: ['deepseek/deepseek-v4-flash-free', 'openai/gpt-6-luna-free'],
-    defaultModel: 'deepseek/deepseek-v4-flash-free',
+    models: ['deepseek/deepseek-v4-flash', 'openai/gpt-6-luna'],
+    defaultModel: 'deepseek/deepseek-v4-flash',
     description:
       'Miễn phí — model DeepSeek free + GPT free qua Apmix (ID dạng hãng/tên-model), nhập key là chạy ngay.',
     keyNote: 'Có gói miễn phí',

@@ -270,13 +270,18 @@ export class AgentService {
    * Lỗi phía provider/server giữa chừng (đáng thử provider khác): 429/5xx từ backend,
    * hoặc provider trả 200 nhưng nội dung rỗng nhiều lần (VD: model free APInex quá tải),
    * hoặc 400 invalid_request mà gateway vẫn trả sau khi đã thử payload tối giản
-   * (DEGRADED_400_MARKER — provider không phục vụ được request, VD: VyceAI).
+   * (DEGRADED_400_MARKER — provider không phục vụ được request, VD: VyceAI),
+   * hoặc 404 model_not_found — model là do backend chọn (pickAgentModel chỉ lấy
+   * model trong danh sách/defaultModel của provider), nên 404 nghĩa là provider
+   * này không phục vụ được request với model/key đã cấu hình (VD: key Muse chưa
+   * có quyền dùng muse-spark-1.3) → thử provider khác.
    */
   private isProviderSideError(err: unknown): boolean {
     const msg = err instanceof Error ? err.message : String(err)
     return (
       /Provider trả lỗi (429|5\d\d)\b|không trả về nội dung/.test(msg) ||
-      msg.includes(DEGRADED_400_MARKER)
+      msg.includes(DEGRADED_400_MARKER) ||
+      msg.includes('model_not_found')
     )
   }
 
