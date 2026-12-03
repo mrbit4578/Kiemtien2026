@@ -30,6 +30,9 @@ import {
   useAiConnections,
   sendAiChat,
   sendAgentRun,
+  AGENT_RUN_TIMEOUT_MS,
+  CHAT_REQUEST_TIMEOUT_MS,
+  RAG_QUERY_TIMEOUT_MS,
   useRagDocuments,
   queryRag,
   listChatSessions,
@@ -546,18 +549,23 @@ export default function AiChatPage() {
     try {
       let assistant: ChatMessage
       if (agentMode) {
-        const res = await sendAgentRun(providerId, next, model || undefined)
+        const res = await sendAgentRun(providerId, next, model || undefined, {
+          timeoutMs: AGENT_RUN_TIMEOUT_MS,
+        })
         assistant = { role: 'assistant', content: res.content, agentMeta: res }
       } else if (ragMode) {
-        const res = await queryRag({
-          query: content,
-          strategy: ragStrategy,
-          provider: providerId,
-          model: model || undefined,
-        })
+        const res = await queryRag(
+          {
+            query: content,
+            strategy: ragStrategy,
+            provider: providerId,
+            model: model || undefined,
+          },
+          RAG_QUERY_TIMEOUT_MS,
+        )
         assistant = { role: 'assistant', content: res.answer, ragMeta: res }
       } else {
-        const res = await sendAiChat(providerId, next, model || undefined)
+        const res = await sendAiChat(providerId, next, model || undefined, CHAT_REQUEST_TIMEOUT_MS)
         assistant = { role: 'assistant', content: res.content, fallback: res.fallback }
       }
       const full = [...next, assistant]

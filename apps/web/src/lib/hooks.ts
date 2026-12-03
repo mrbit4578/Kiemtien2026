@@ -327,16 +327,45 @@ export function useAiConnections() {
   return { connections, loading, error, refresh, connect, remove }
 }
 
+/* ─── Trần thời gian cho các call AI chạy dài ───────────────────────
+ * Trần 20s dùng chung của api.ts chỉ đúng cho CRUD. Mọi call AI đều có thể
+ * vượt xa: server cho mỗi lượt gọi provider 90s (CHAT_TIMEOUT_MS trong
+ * ai.service.ts, PROVIDER_TIMEOUT_MS trong agent-loop.ts) và tự chuyển sang
+ * key dự phòng khi provider chính lỗi, còn model reasoning chậm (claude-opus-5.5
+ * qua UTIM…) mất 30–60s mỗi lượt. Trần quá ngắn → request bị cắt giữa chừng và
+ * UI báo "Máy chủ không phản hồi kịp" trong khi backend vẫn đang chạy.
+ * Các trần dưới đây tính theo giới hạn phía server, không theo provider cụ thể.
+ */
+
+/** Agent think→act→observe: tối đa 12 lượt (MAX_TURNS_CAP) × 90s + thời gian tool. */
+export const AGENT_RUN_TIMEOUT_MS = 20 * 60_000
+
+/** Một lượt chat: 90s cho provider chính + vài lượt thử key dự phòng. */
+export const CHAT_REQUEST_TIMEOUT_MS = 5 * 60_000
+
+/** RAG: embed + truy hồi + nhiều bước LLM (mỗi lần gọi provider tới 90s). */
+export const RAG_QUERY_TIMEOUT_MS = 3 * 60_000
+
+/** Sinh ảnh trong Video Studio: server chờ tối đa 180s cho mỗi ảnh. */
+export const VIDEO_IMAGE_TIMEOUT_MS = 5 * 60_000
+
+/** Voice-batch: server chặn 120s mỗi đoạn, chạy theo lô 8 đoạn. */
+export const VIDEO_VOICE_TIMEOUT_MS = 6 * 60_000
+
+/** Canva autofill: autofill 120s + chờ export 180s + tải/đăng ảnh từng trang. */
+export const CANVA_TIMEOUT_MS = 8 * 60_000
+
 /** Gửi chat tới provider đã kết nối. */
 export async function sendAiChat(
   provider: string,
   messages: ChatMessage[],
   model?: string,
+  timeoutMs?: number,
 ): Promise<ChatResponse> {
   // Chỉ gửi role+content: các meta UI (agentMeta/ragMeta) khiến provider
   // validate schema strict (ExperientialLabs) báo lỗi "property ... should not exist".
   const clean = messages.map((m) => ({ role: m.role, content: m.content }))
-  return api.post<ChatResponse>('/ai/chat', { provider, messages: clean, model })
+  return api.post<ChatResponse>('/ai/chat', { provider, messages: clean, model }, undefined, timeoutMs)
 }
 
 /** Chạy agent think→act→observe qua provider đã kết nối. */
@@ -463,8 +492,11 @@ export async function deleteRagDocument(id: string): Promise<{ ok: boolean }> {
 }
 
 /** Hỏi đáp trên kho tri thức với 1 trong 5 kiến trúc RAG. */
-export async function queryRag(body: RagQueryBody): Promise<RagQueryResult> {
-  return api.post<RagQueryResult>('/rag/query', body)
+export async function queryRag(
+  body: RagQueryBody,
+  timeoutMs?: number,
+): Promise<RagQueryResult> {
+  return api.post<RagQueryResult>('/rag/query', body, undefined, timeoutMs)
 }
 
 /* ─── Video Faceless ───────────────────────────────────────────── */
@@ -762,11 +794,16 @@ export async function autoBuildVideoProjectFromSource(input: {
   providerId?: string
   model?: string
 }): Promise<AutoBuildResult> {
-  return api.post<AutoBuildResult>('/video/projects/auto-build', {
-    content: input.content,
-    providerId: input.providerId || undefined,
-    model: input.model || undefined,
-  })
+  return api.post<AutoBuildResult>(
+    '/video/projects/auto-build',
+    {
+      content: input.content,
+      providerId: input.providerId || undefined,
+      model: input.model || undefined,
+    },
+    undefined,
+    CHAT_REQUEST_TIMEOUT_MS,
+  )
 }
 
 /* ─── WooCommerce ───────────────────────────────────────────── */

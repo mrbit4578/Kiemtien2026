@@ -16,6 +16,7 @@ import {
   Clapperboard,
 } from 'lucide-react'
 import { api, ApiError, API_BASE_URL } from '../../lib/api'
+import { CHAT_REQUEST_TIMEOUT_MS, VIDEO_IMAGE_TIMEOUT_MS, VIDEO_VOICE_TIMEOUT_MS } from '../../lib/hooks'
 import { composeVideo } from '../../lib/video-compositor'
 
 /* ─── Types ─── */
@@ -241,12 +242,17 @@ export function VideoGenStudio({
         model: string
         title: string
         scenes: Array<{ text: string; imagePrompt: string; camera: string; seconds: number }>
-      }>('/videogen/script', {
-        topic: topic.trim(),
-        duration,
-        provider: provParam(chatProvider),
-        sourceScript: sourceScript?.trim() || undefined,
-      })
+      }>(
+        '/videogen/script',
+        {
+          topic: topic.trim(),
+          duration,
+          provider: provParam(chatProvider),
+          sourceScript: sourceScript?.trim() || undefined,
+        },
+        undefined,
+        CHAT_REQUEST_TIMEOUT_MS,
+      )
       setTitle(res.title)
       setScenes(
         res.scenes.map((s) => ({
@@ -291,6 +297,8 @@ export function VideoGenStudio({
           aspectRatio: '9:16',
           provider: provParam(imageProvider),
         },
+        undefined,
+        VIDEO_IMAGE_TIMEOUT_MS,
       )
       updateScene(i, { imageDataUrl: res.url, imageLoading: false, imageProvider: res.provider })
     } catch (err) {
@@ -321,12 +329,17 @@ export function VideoGenStudio({
         model: string
         audioBase64: string
         mime: string
-      }>('/videogen/voice', {
-        text: sc.text,
-        language: voiceLang,
-        voice: voiceName.trim() || undefined,
-        provider: provParam(voiceProvider),
-      })
+      }>(
+        '/videogen/voice',
+        {
+          text: sc.text,
+          language: voiceLang,
+          voice: voiceName.trim() || undefined,
+          provider: provParam(voiceProvider),
+        },
+        undefined,
+        VIDEO_VOICE_TIMEOUT_MS,
+      )
       updateScene(i, { audioUrl: dataUrl(res.mime, res.audioBase64), voiceLoading: false, voiceProvider: res.provider })
       return true
     } catch (err) {
@@ -344,13 +357,18 @@ export function VideoGenStudio({
       const res = await api.post<{
         provider: string
         segments: Array<{ id: string; audioBase64: string; mime: string; durationSec: number; srt: string }>
-      }>('/videogen/voice-batch', {
-        segments: scenes.map((s, i) => ({ id: String(i), text: s.text })),
-        voice: voiceName.trim() || undefined,
-        language: voiceLang,
-        provider: provParam(voiceProvider),
-        concurrency: 8,
-      })
+      }>(
+        '/videogen/voice-batch',
+        {
+          segments: scenes.map((s, i) => ({ id: String(i), text: s.text })),
+          voice: voiceName.trim() || undefined,
+          language: voiceLang,
+          provider: provParam(voiceProvider),
+          concurrency: 8,
+        },
+        undefined,
+        VIDEO_VOICE_TIMEOUT_MS,
+      )
       const byId = new Map(res.segments.map((sg) => [sg.id, sg]))
       setScenes((prev) =>
         prev.map((s, i) => {
@@ -426,13 +444,18 @@ export function VideoGenStudio({
       const res = await api.post<{
         provider: string
         segments: Array<{ id: string; audioBase64: string; mime: string; durationSec: number; srt: string }>
-      }>('/videogen/voice-batch', {
-        segments: [{ id: '0', text: tplText.trim() }],
-        voice: tplVoice.trim() || undefined,
-        language: 'vi-VN',
-        provider: provParam(tplProvider),
-        concurrency: 8,
-      })
+      }>(
+        '/videogen/voice-batch',
+        {
+          segments: [{ id: '0', text: tplText.trim() }],
+          voice: tplVoice.trim() || undefined,
+          language: 'vi-VN',
+          provider: provParam(tplProvider),
+          concurrency: 8,
+        },
+        undefined,
+        VIDEO_VOICE_TIMEOUT_MS,
+      )
       const sg = res.segments[0]
       if (!sg) throw new Error('Không nhận được audio từ server.')
       setTplResult({
