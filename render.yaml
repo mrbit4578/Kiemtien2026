@@ -79,6 +79,37 @@ services:
       # deploy đầu — kiểm tra lại và sửa nếu khác).
       - key: API_URL
         value: https://kiemtien2026-api-docker-l97m.onrender.com
+      # ── OAuth Vault (Trạm Kết Nối & Kết Bảo Mật) ──
+      # Thiếu cặp biến của provider nào thì nút "Kết Nối An Toàn" của provider
+      # đó trả 503 "OAuth chưa được cấu hình..." (packages/connectors/src/env.ts
+      # requiredEnv). Tất cả để `sync: false` — giá trị thật nhập trên dashboard
+      # Render, KHÔNG ghi vào repo. Redirect URI khai báo bên provider phải là
+      #   https://kiemtien2026-api-docker-l97m.onrender.com/auth/<provider>/callback
+      # với provider id: google, instagram, tiktok, facebook, github, canva.
+      - key: GOOGLE_CLIENT_ID
+        sync: false # Google Cloud Console → APIs & Services → Credentials → OAuth client
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false # cùng OAuth client Google ở trên
+      - key: INSTAGRAM_APP_ID
+        sync: false # Meta App Dashboard → app Instagram (Instagram API with Instagram Login)
+      - key: INSTAGRAM_APP_SECRET
+        sync: false # cùng app Instagram (App settings → Basic)
+      - key: TIKTOK_CLIENT_KEY
+        sync: false # TikTok Developer portal → app Content Posting API → Credentials
+      - key: TIKTOK_CLIENT_SECRET
+        sync: false # cùng app TikTok ở trên
+      - key: META_APP_ID
+        sync: false # Meta App Dashboard → app Facebook Login / Fanpage → App ID
+      - key: META_APP_SECRET
+        sync: false # cùng app Meta (App settings → Basic)
+      - key: GITHUB_CLIENT_ID
+        sync: false # GitHub → Settings → Developer settings → OAuth Apps
+      - key: GITHUB_CLIENT_SECRET
+        sync: false # cùng OAuth App GitHub ở trên
+      - key: CANVA_CLIENT_ID
+        sync: false # Canva Developer portal → Integrations → app credentials
+      - key: CANVA_CLIENT_SECRET
+        sync: false # cùng app Canva ở trên
       # ── Concat renderer ──
       - key: CONCAT_ENABLED
         value: "true" # bật renderer trên image Docker (đã có binary + ffmpeg)
