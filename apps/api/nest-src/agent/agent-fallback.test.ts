@@ -116,4 +116,49 @@ describe('agent combo fallback khi chạy (429/5xx giữa chừng)', () => {
       /Tool không tồn tại/,
     )
   })
+
+  it('400 invalid_request sau degraded retry (VyceAI) → thử provider dự phòng tiếp theo', async (t) => {
+    const restore = patchRunAgent(async (i) => {
+      if (i === 0)
+        throw new Error(
+          'Provider trả lỗi 400: {"error":{"message":"Invalid request. Please check your input and try again.","type":"invalid_request_error","code":"invalid_request"}} (gateway vẫn từ chối sau khi đã bỏ tools)',
+        )
+      return okResult('ok từ openai')
+    })
+    t.after(restore)
+    const svc = makeService({
+      vyceai: { apiKey: 'v-key', connId: 'c-vyceai' },
+      openai: { apiKey: 'o-key', connId: 'c-openai' },
+    })
+    const res = await svc.run('ws1', {
+      provider: 'vyceai',
+      messages: [{ role: 'user', content: 'hi' }],
+    })
+    assert.equal(res.provider, 'openai')
+    assert.deepEqual(res.fallback, { from: 'vyceai', to: 'openai' })
+    assert.equal(res.content, 'ok từ openai')
+  })
+
+  it('lỗi 400 cuối vẫn hiện chuỗi provider đã thử (primary lỗi trước)', async (t) => {
+    const restore = patchRunAgent(async (i) => {
+      if (i === 0) throw new Error('Provider trả lỗi 503: service unavailable')
+      throw new Error(
+        'Provider trả lỗi 400: {"error":{"message":"Invalid request.","code":"invalid_request"}}',
+      )
+    })
+    t.after(restore)
+    const svc = makeService({
+      vyceai: { apiKey: 'v-key', connId: 'c-vyceai' },
+      openai: { apiKey: 'o-key', connId: 'c-openai' },
+    })
+    await assert.rejects(
+      () => svc.run('ws1', { provider: 'vyceai', messages: [{ role: 'user', content: 'hi' }] }),
+      (err: any) => {
+        assert.match(err.message, /Agent chạy lỗi qua ChatGPT/)
+        assert.match(err.message, /Chuỗi đã thử/)
+        assert.match(err.message, /VyceAI → Provider trả lỗi 503/)
+        return true
+      },
+    )
+  })
 })
