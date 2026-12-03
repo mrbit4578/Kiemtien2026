@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { X, Loader2, ImagePlus, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { api } from '../lib/api'
+import { CANVA_TIMEOUT_MS } from '../lib/hooks'
 
 type Template = { id: string; title: string; thumbnailUrl?: string }
 type Design = { id: string; title: string; thumbnailUrl?: string; pageCount?: number }
@@ -108,12 +109,17 @@ export function CanvaAutofillModal({ answer, onClose }: { answer: string; onClos
     setRunning(true)
     setRunError(null)
     try {
-      await api.post('/canva/autofill-to-content', {
-        brandTemplateId: selectedId,
-        data: values,
-        caption: answer.trim().slice(0, 2000),
-        format,
-      })
+      await api.post(
+        '/canva/autofill-to-content',
+        {
+          brandTemplateId: selectedId,
+          data: values,
+          caption: answer.trim().slice(0, 2000),
+          format,
+        },
+        undefined,
+        CANVA_TIMEOUT_MS,
+      )
       setDone(true)
     } catch (err) {
       setRunError(err instanceof Error ? err.message : 'Chạy autofill thất bại.')
@@ -161,13 +167,18 @@ export function CanvaAutofillModal({ answer, onClose }: { answer: string; onClos
     setRunning(true)
     setRunError(null)
     try {
-      await api.post('/canva/export-to-content', {
-        designId: selectedDesignId,
-        caption: answer.trim().slice(0, 2000),
-        format,
-        // Xuất toàn bộ → không gửi pages; chọn một phần → gửi danh sách trang
-        pages: designPageCount && selectedPages.length === designPageCount ? undefined : selectedPages,
-      })
+      await api.post(
+        '/canva/export-to-content',
+        {
+          designId: selectedDesignId,
+          caption: answer.trim().slice(0, 2000),
+          format,
+          // Xuất toàn bộ → không gửi pages; chọn một phần → gửi danh sách trang
+          pages: designPageCount && selectedPages.length === designPageCount ? undefined : selectedPages,
+        },
+        undefined,
+        CANVA_TIMEOUT_MS,
+      )
       setDone(true)
     } catch (err) {
       setRunError(err instanceof Error ? err.message : 'Xuất thiết kế thất bại.')

@@ -21,7 +21,7 @@ import {
 } from 'lucide-react'
 
 import { useSession } from '../context/SessionContext'
-import { useContent, useAiConnections, useAiProviders, sendAgentRun, autoBuildVideoProjectFromSource } from '../lib/hooks'
+import { useContent, useAiConnections, useAiProviders, sendAgentRun, AGENT_RUN_TIMEOUT_MS, autoBuildVideoProjectFromSource } from '../lib/hooks'
 import { ApiError } from '../lib/api'
 import { AiModelSelector } from './AiModelSelector'
 import { TinyFishSearchBadge } from './TinyFishSearchBadge'
@@ -117,7 +117,7 @@ export function AICopilotStudio() {
         useProvider,
         [{ role: 'user' as const, content: textToRun }],
         mdl || model || undefined,
-        { maxTurns: 10 },
+        { maxTurns: 10, timeoutMs: AGENT_RUN_TIMEOUT_MS },
       )
       const trace: ReActStep[] = []
       if (res.fallback) {

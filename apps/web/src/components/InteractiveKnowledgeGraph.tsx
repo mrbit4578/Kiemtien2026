@@ -25,6 +25,7 @@ import {
   useAiConnections,
   useAiProviders,
   sendAgentRun,
+  AGENT_RUN_TIMEOUT_MS,
   fetchUsedNiches,
   markNicheUsed,
   unmarkNicheUsed,
@@ -714,7 +715,7 @@ export function InteractiveKnowledgeGraph() {
         provider,
         [{ role: 'user' as const, content: buildNodeAnalysisPrompt(selectedNode) }],
         model || undefined,
-        { maxTurns: 8, tools: ['web_search', 'fetch_url', 'get_current_time'] },
+        { maxTurns: 8, tools: ['web_search', 'fetch_url', 'get_current_time'], timeoutMs: AGENT_RUN_TIMEOUT_MS },
       )
       setAiInsight(res.content)
       setAiInsightFor(selectedNode.id)
