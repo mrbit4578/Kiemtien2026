@@ -37,6 +37,11 @@ export interface AgentMessage {
 export interface AssistantTurn {
   text: string
   toolCalls: ToolCallRequest[]
+  /**
+   * true khi gateway từ chối payload có tools (400 invalid_request) và backend
+   * đã tự thử lại với payload tối giản — phiên này chạy KHÔNG có tool.
+   */
+  degraded?: boolean
 }
 
 /** Backend chat của một provider — dịch message model sang wire format riêng. */
@@ -148,11 +153,19 @@ export class OpenAiCompatibleBackend implements ChatBackend {
     //   model (VD: gpt-oss trên Groq) thỉnh thoảng sinh tool-call JSON lỗi — glitch
     //   ngẫu nhiên của model, thử lại thường hết. Chỉ retry đúng lỗi này, các 400
     //   khác (sai model, sai schema) báo ngay để không lặp vô ích.
+    // - 400 invalid_request: nhiều gateway (VD: VyceAI) từ chối cả `tools`/
+    //   `tool_choice` chứ không phải sai model. Lần đầu gửi đủ payload, nếu
+    //   gateway trả 400 invalid_request thì thử lại ĐÚNG 1 lần với payload tối
+    //   giản (bỏ tools/tool_choice) và ghi `degraded` để UI biết phiên này chạy
+    //   không có tool.
     // - 429 rate limit: tôn trọng thời gian chờ provider gợi ý ("try again in Xs"
     //   trong body hoặc header retry-after), tối đa 30s mỗi lần chờ.
     const maxAttempts = 4
     let lastErr: unknown = null
+    // null = chưa thử; true = đã bỏ tools vì gateway từ chối
+    let degraded = false
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const withTools = tools.length > 0 && !degraded
       const res = await fetchTimeout(
         `${this.baseUrl}/chat/completions`,
         {
@@ -162,7 +175,7 @@ export class OpenAiCompatibleBackend implements ChatBackend {
             model: this.model,
             messages: this.toWire(messages),
             max_tokens: this.maxTokens,
-            ...(tools.length > 0
+            ...(withTools
               ? {
                   tools: tools.map((t) => ({ type: 'function', function: toolSchemaForPrompt(t) })),
                   tool_choice: 'auto',
@@ -203,7 +216,12 @@ export class OpenAiCompatibleBackend implements ChatBackend {
           await new Promise((r) => setTimeout(r, EMPTY_CONTENT_RETRY_MS))
           continue
         }
-        return { text: contentText, toolCalls }
+        return { text: contentText, toolCalls, ...(degraded ? { degraded: true } : {}) }
+      }
+      // Gateway từ chối payload có tools → thử lại 1 lần không tools
+      if (!degraded && withTools && res.status === 400 && isInvalidRequestBody(text)) {
+        degraded = true
+        continue
       }
       lastErr = new Error(`Provider trả lỗi ${res.status}: ${text.slice(0, 300)}`)
       if (attempt >= maxAttempts) break
@@ -216,6 +234,17 @@ export class OpenAiCompatibleBackend implements ChatBackend {
     }
     throw lastErr
   }
+}
+
+/**
+ * 400 do gateway không nhận payload (schema/tools/model) — khớp các biến thể
+ * của OpenAI-compatible gateway: invalid_request, invalid_request_error,
+ * "Invalid request. Please check your input" (VyceAI), unsupported_parameter.
+ */
+function isInvalidRequestBody(body: string): boolean {
+  return /invalid_request|invalid request|unsupported_parameter|unknown parameter|extra inputs are not permitted/i.test(
+    body,
+  )
 }
 
 // ─── Dialect: Gemini ────────────────────────────────────────────────────────
@@ -454,6 +483,8 @@ export interface AgentRunResult {
   turns: number
   toolCalls: ToolCallTrace[]
   stoppedReason: 'done' | 'max_turns'
+  /** true nếu provider từ chối tools và backend đã chạy lại không có tool */
+  degraded?: boolean
 }
 
 export const DEFAULT_MAX_TURNS = 6
@@ -521,15 +552,17 @@ export async function runAgent(
   const trace: ToolCallTrace[] = []
 
   let lastText = ''
+  let degraded = false
   const jsonMode = opts.outputMode === 'json'
   for (let turn = 1; turn <= maxTurns; turn++) {
     opts.onEvent?.({ type: 'turn', turn })
     if (turn === maxTurns && maxTurns > 1) history.push(finalTurnNudge(jsonMode))
     const assistant = await opts.backend.send(history, opts.tools)
     lastText = assistant.text
+    if (assistant.degraded) degraded = true
 
     if (assistant.toolCalls.length === 0) {
-      return { content: lastText, turns: turn, toolCalls: trace, stoppedReason: 'done' }
+      return { content: lastText, turns: turn, toolCalls: trace, stoppedReason: 'done', ...(degraded ? { degraded } : {}) }
     }
 
     history.push({ role: 'assistant', content: assistant.text, toolCalls: assistant.toolCalls })
@@ -581,7 +614,7 @@ export async function runAgent(
     }
   }
 
-  return { content: lastText, turns: maxTurns, toolCalls: trace, stoppedReason: 'max_turns' }
+  return { content: lastText, turns: maxTurns, toolCalls: trace, stoppedReason: 'max_turns', ...(degraded ? { degraded } : {}) }
 }
 
 /**

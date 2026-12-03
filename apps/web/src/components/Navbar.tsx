@@ -62,8 +62,9 @@ export function Navbar() {
           </div>
         </Link>
 
-        {/* Navigation Tabs */}
-        <nav className="hidden lg:flex items-center gap-1">
+        {/* Navigation Tabs — cuộn ngang thay vì tràn/clipped: 11 mục không vừa 1 hàng
+            ở màn 1280px, trước đây các mục cuối bị đẩy ra ngoài vùng bấm được. */}
+        <nav className="hidden lg:flex items-center gap-1 overflow-x-auto whitespace-nowrap flex-1 min-w-0 mx-4 scrollbar-none">
           {navItems.map((item) => {
             const Icon = item.icon
             const isActive = pathname === item.href || (item.href !== '/' && pathname?.startsWith(item.href))
@@ -71,7 +72,7 @@ export function Navbar() {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`relative px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition-all ${
+                className={`shrink-0 relative px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition-all ${
                   isActive
                     ? 'text-white bg-white/10 shadow-sm border border-white/15'
                     : 'text-slate-300 hover:text-white hover:bg-white/5'

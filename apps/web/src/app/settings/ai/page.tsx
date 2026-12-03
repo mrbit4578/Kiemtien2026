@@ -13,9 +13,9 @@ import {
   XCircle,
   Trash2,
   ExternalLink,
+  RefreshCw,
   ShieldCheck,
   X,
-  RefreshCw,
 } from 'lucide-react'
 import { useAiProviders, useAiConnections } from '../../../lib/hooks'
 import SafeLink from '../../../components/SafeLink'
@@ -295,8 +295,8 @@ function KeyModal({
 }
 
 export default function AiSettingsPage() {
-  const { providers, loading: loadingProviders } = useAiProviders()
-  const { connections, loading: loadingConns, remove, refresh } = useAiConnections()
+  const { providers, loading: loadingProviders, error: providersError, refresh: refreshProviders } = useAiProviders()
+  const { connections, loading: loadingConns, error: connsError, remove, refresh: refreshConns } = useAiConnections()
   const [modalProvider, setModalProvider] = useState<AiProviderMeta | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -317,6 +317,8 @@ export default function AiSettingsPage() {
   }
 
   const loading = loadingProviders || loadingConns
+  // Gộp lỗi của cả hai hook: trước đây lỗi bị bỏ qua nên trang quay "Đang tải…" mãi.
+  const loadError = providersError ?? connsError
 
   return (
     <div className="space-y-6">
@@ -333,7 +335,7 @@ export default function AiSettingsPage() {
           </p>
         </div>
         <button
-          onClick={() => { setNotice(null); refresh() }}
+          onClick={() => { setNotice(null); refreshProviders(); refreshConns() }}
           className="px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-slate-300 text-xs font-bold flex items-center gap-2 hover:bg-white/10"
         >
           <RefreshCw className="w-3.5 h-3.5" />
@@ -351,6 +353,21 @@ export default function AiSettingsPage() {
       {loading ? (
         <div className="flex items-center justify-center py-16 text-slate-400 gap-2">
           <Loader2 className="w-5 h-5 animate-spin" /> Đang tải…
+        </div>
+      ) : loadError ? (
+        <div className="flex items-start gap-3 p-4 rounded-xl bg-red-500/10 border border-red-500/30">
+          <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+          <div className="space-y-2">
+            <p className="text-sm text-red-300 font-semibold">Không tải được danh sách AI provider</p>
+            <p className="text-xs text-red-300/80">{loadError}</p>
+            <button
+              onClick={() => { setNotice(null); refreshProviders(); refreshConns() }}
+              className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-slate-200 text-xs font-bold flex items-center gap-2 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan/60"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Thử lại
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
