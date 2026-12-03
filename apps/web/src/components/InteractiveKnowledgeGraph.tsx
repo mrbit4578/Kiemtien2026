@@ -386,6 +386,10 @@ export function InteractiveKnowledgeGraph() {
   // Timeout 10 phút: model reasoning (VD: claude-opus-5.5 qua UTIM) mỗi turn
   // có thể mất 30-60s, cộng web_search — 3 phút không đủ là lỗi thiết kế cũ.
   const SCAN_TIMEOUT_MS = 10 * 60 * 1000
+  // Trần của chính request phải CAO HƠN guard ở trên: guard settle trước để người
+  // dùng thấy "quá hạn … phút" và nút Thử lại, rồi abort mới cắt request đang treo.
+  // Thiếu dòng này, api.ts cắt request ở 20s mặc định và báo lỗi mạng sai sự thật.
+  const SCAN_REQUEST_TIMEOUT_MS = SCAN_TIMEOUT_MS + 60_000
   const SCAN_MAX_CANDIDATES = 24
   const SCAN_TOP_K = 10
   // Số turn agent cho vòng quét: 4 là đủ (2 lần web_search + tổng hợp),
@@ -473,7 +477,7 @@ export function InteractiveKnowledgeGraph() {
             // maxTokens 8000: model reasoning (claude-opus-5.5) dùng ~2-3k tokens cho
             // reasoning, chỉ còn ~1k cho JSON output → 4096 cũ khiến JSON bị cắt cụt,
             // parse fail với lỗi "AI không trả về danh sách ngách hợp lệ".
-            { maxTurns: SCAN_MAX_TURNS, tools: ['web_search', 'fetch_url', 'get_current_time'], maxTokens: 8000, outputMode: 'json', signal: abort.signal },
+            { maxTurns: SCAN_MAX_TURNS, tools: ['web_search', 'fetch_url', 'get_current_time'], maxTokens: 8000, outputMode: 'json', signal: abort.signal, timeoutMs: SCAN_REQUEST_TIMEOUT_MS },
           ),
         timeoutMs: SCAN_TIMEOUT_MS,
         signal: abort.signal,

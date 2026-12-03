@@ -10,7 +10,7 @@
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000'
 
-/** Trần thời gian một request (ms). Backend treo → nhánh lỗi, không quay mãi. */
+/** Trần thời gian mặc định của một request (ms). Backend treo → nhánh lỗi, không quay mãi. */
 const REQUEST_TIMEOUT_MS = 20_000
 
 export class ApiError extends Error {
@@ -42,12 +42,18 @@ async function request<T>(
   asForm?: boolean,
   /** huỷ request đang bay (nút Huỷ / unmount) — tránh UI treo chờ mãi */
   signal?: AbortSignal,
+  /**
+   * Trần thời gian riêng cho request này (ms); bỏ trống → REQUEST_TIMEOUT_MS.
+   * Cần cho các endpoint chạy dài (vòng quét ngách 2–3 phút): trần 20s dùng chung
+   * sẽ cắt request giữa chừng và UI báo "Máy chủ không phản hồi kịp" sai sự thật.
+   */
+  timeoutMs?: number,
 ): Promise<T> {
   let res: Response
   try {
     // Trần thời gian: nếu backend treo, UI phải rơi vào nhánh lỗi có nút thử lại
     // thay vì quay "Đang tải…" mãi. Gọi bên ngoài vẫn truyền signal để huỷ được.
-    const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    const timeout = AbortSignal.timeout(timeoutMs ?? REQUEST_TIMEOUT_MS)
     res = await fetch(`${API_BASE_URL}${path}`, {
       method,
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
@@ -103,8 +109,8 @@ async function request<T>(
 
 export const api = {
   get: <T>(path: string, signal?: AbortSignal) => request<T>(path, 'GET', undefined, false, signal),
-  post: <T>(path: string, body?: unknown, signal?: AbortSignal) =>
-    request<T>(path, 'POST', body, false, signal),
+  post: <T>(path: string, body?: unknown, signal?: AbortSignal, timeoutMs?: number) =>
+    request<T>(path, 'POST', body, false, signal, timeoutMs),
   put: <T>(path: string, body?: unknown) => request<T>(path, 'PUT', body),
   patch: <T>(path: string, body?: unknown) => request<T>(path, 'PATCH', body),
   del: <T>(path: string) => request<T>(path, 'DELETE'),

@@ -351,12 +351,19 @@ export async function sendAgentRun(
     outputMode?: 'content' | 'json'
     /** huỷ request đang bay (nút Huỷ) — tránh UI kẹt chờ */
     signal?: AbortSignal
+    /** trần thời gian riêng (ms) — bỏ trống dùng mặc định 20s của api.ts */
+    timeoutMs?: number
   },
 ): Promise<AgentRunResponse> {
   // Chỉ gửi role+content — xem chú thích ở sendAiChat.
   const clean = messages.map((m) => ({ role: m.role, content: m.content }))
-  const { signal, ...body } = opts ?? {}
-  return api.post<AgentRunResponse>('/ai/agent/run', { provider, messages: clean, model, ...body }, signal)
+  const { signal, timeoutMs, ...body } = opts ?? {}
+  return api.post<AgentRunResponse>(
+    '/ai/agent/run',
+    { provider, messages: clean, model, ...body },
+    signal,
+    timeoutMs,
+  )
 }
 
 /* ─── Nhật ký chat AI Pro ─────────────────────────────────────────── */
