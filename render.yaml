@@ -38,11 +38,11 @@ services:
       - key: TOKEN_ENCRYPTION_KEY
         sync: false # nhập tay 1 lần, GIỮ ĐÚNG giá trị đang dùng — key này mã hóa mọi API key/token trong DB
       - key: APP_URL
-        value: https://kiemtien2026-web.vercel.app
+        value: https://www.mrbit-kiemtien.com
       # URL công khai của chính backend — dùng để tạo OAuth callback URL
       # (auth.service.ts: callbackUrl). BẮT BUỘC phải đúng domain Render của service.
       - key: API_URL
-        value: https://kiemtien2026-api.onrender.com # domain frontend Vercel (CORS)
+        value: https://kiemtien2026-api-docker-l97m.onrender.com # URL cong khai cua backend dang chay (Docker service)
 
   # ── Service Docker: API + Concat video renderer (sidecar, 1 image) ─────────
   # Render KHÔNG cho đổi runtime của service đã tạo → thêm service mới chạy
@@ -74,11 +74,11 @@ services:
       - key: DIRECT_DATABASE_URL
         sync: false # copy từ service cũ nếu đã set (Neon direct hostname, không -pooler)
       - key: APP_URL
-        value: https://kiemtien2026-web.vercel.app
+        value: https://www.mrbit-kiemtien.com
       # BẮT BUỘC đúng domain Render của service MỚI này (Render cấp sau lần
       # deploy đầu — kiểm tra lại và sửa nếu khác).
       - key: API_URL
-        value: https://kiemtien2026-api-docker.onrender.com
+        value: https://kiemtien2026-api-docker-l97m.onrender.com
       # ── Concat renderer ──
       - key: CONCAT_ENABLED
         value: "true" # bật renderer trên image Docker (đã có binary + ffmpeg)
