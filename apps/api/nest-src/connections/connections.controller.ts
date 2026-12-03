@@ -7,6 +7,7 @@ import {
   Req,
   HttpCode,
   NotFoundException,
+  UseGuards,
 } from '@nestjs/common'
 import type { Request } from 'express'
 import type { Connection as SharedConnection, ConnectionStatus } from '@orh/shared'
@@ -14,6 +15,7 @@ import { PrismaService } from '../prisma/prisma.service'
 import { AuditLogService } from '../audit/audit.service'
 import { getConnector } from '../common/provider-registry'
 import { requireWorkspaceId } from '../common/session'
+import { RequireWorkspaceRole, WorkspaceRoleGuard } from '../common/workspace-role.guard'
 
 type ConnectionRow = {
   id: string
@@ -90,6 +92,8 @@ export class ConnectionsController {
   /** POST /connections/:id/revoke — revoke token ở provider, xóa token trong DB, audit log */
   @Post(':id/revoke')
   @HttpCode(200)
+  @UseGuards(WorkspaceRoleGuard)
+  @RequireWorkspaceRole('owner', 'admin')
   async revoke(@Param('id') id: string, @Session() session: any, @Req() req: Request) {
     const workspaceId = requireWorkspaceId(session)
     const row = await this.prisma.connection.findFirst({ where: { id, workspaceId } })

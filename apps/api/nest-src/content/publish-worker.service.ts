@@ -172,7 +172,7 @@ export async function probeMediaUrl(url: string): Promise<MediaKind> {
   )
 }
 
-function workerEnabled(): boolean {
+export function workerEnabled(): boolean {
   return (process.env.PUBLISH_WORKER_ENABLED ?? 'true').toLowerCase() !== 'false'
 }
 

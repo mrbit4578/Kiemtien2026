@@ -120,6 +120,7 @@ model ContentItem {
   workspace Workspace @relation(fields: [workspaceId], references: [id])
   jobs      Job[]
 
+  @@index([workspaceId, createdAt])
   @@map("content_items")
 }
 
@@ -139,6 +140,7 @@ model Job {
   contentItem   ContentItem? @relation(fields: [contentItemId], references: [id])
   workspace     Workspace    @relation(fields: [workspaceId], references: [id])
 
+  @@index([workspaceId, status, nextRunAt])
   @@map("jobs")
 }
 
@@ -430,6 +432,7 @@ model AuditLog {
 
   workspace Workspace @relation(fields: [workspaceId], references: [id])
 
+  @@index([workspaceId, createdAt])
   @@map("audit_logs")
 }
 

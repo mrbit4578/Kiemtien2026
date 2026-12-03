@@ -16,6 +16,7 @@ import {
   ServiceUnavailableException,
   UseInterceptors,
   UploadedFiles,
+  UseGuards,
 } from '@nestjs/common'
 import { FilesInterceptor } from '@nestjs/platform-express'
 import {
@@ -35,6 +36,7 @@ import { isConsentRequired } from '@orh/policy'
 import { PrismaService } from '../prisma/prisma.service'
 import { AuditLogService } from '../audit/audit.service'
 import { requireWorkspaceId } from '../common/session'
+import { RequireWorkspaceRole, WorkspaceRoleGuard } from '../common/workspace-role.guard'
 import { fetchTimeout } from '../common/safe-fetch'
 
 /**
@@ -99,16 +101,22 @@ class UpdateScheduleDto {
 /**
  * Guard: consent PHẢI tồn tại và còn hiệu lực trước khi gọi API provider.
  * Ném OrhError CONSENT_REQUIRED nếu chưa đủ consent.
+ *
+ * Consent thuộc về USER, không phải workspace: lọc theo userId để user B không
+ * publish bằng consent của user A trong cùng workspace (fail-closed nếu thiếu).
  */
-async function assertConsent(
+export async function assertConsent(
   prisma: PrismaClient,
+  userId: string,
   provider: string,
   scopes: string[],
 ): Promise<void> {
-  const latest = await prisma.consent.findFirst({
-    where: { provider, revokedAt: null },
-    orderBy: { grantedAt: 'desc' },
-  })
+  const latest = !userId
+    ? null
+    : await prisma.consent.findFirst({
+        where: { userId, provider, revokedAt: null },
+        orderBy: { grantedAt: 'desc' },
+      })
   const existing = latest
     ? { ...latest, provider: latest.provider as Provider, revokedAt: latest.revokedAt ?? undefined }
     : undefined
@@ -338,6 +346,8 @@ export class ContentController {
   /** POST /content/:id/approve — approve/reject để đủ điều kiện publish */
   @Post(':id/approve')
   @HttpCode(200)
+  @UseGuards(WorkspaceRoleGuard)
+  @RequireWorkspaceRole('owner', 'admin')
   async approve(
     @Param('id') id: string,
     @Body() dto: ApproveContentDto,
@@ -398,9 +408,10 @@ export class ContentController {
       throw new BadRequestException(`Connection đang ở trạng thái ${connection.status}.`)
     }
 
-    // Guard 2: consent PHẢI tồn tại trước khi gọi API provider
+    // Guard 2: consent PHẢI tồn tại trước khi gọi API provider — consent của
+    // chính user đang đăng nhập, không phải của bất kỳ ai trong workspace
     try {
-      await assertConsent(this.prisma, connection.provider, connection.scopesJson)
+      await assertConsent(this.prisma, session.userId, connection.provider, connection.scopesJson)
     } catch (err) {
       if (err instanceof OrhError && err.code === 'CONSENT_REQUIRED') {
         throw new ForbiddenException(err.message)
@@ -583,6 +594,8 @@ export class ContentController {
    */
   @Delete(':id')
   @HttpCode(200)
+  @UseGuards(WorkspaceRoleGuard)
+  @RequireWorkspaceRole('owner', 'admin')
   async deleteContent(
     @Param('id') id: string,
     @Session() session: any,

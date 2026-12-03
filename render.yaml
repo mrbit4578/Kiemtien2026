@@ -86,3 +86,10 @@ services:
         value: /usr/local/bin/concat-cli # binary do Docker build, đã verify lúc build
       - key: CONCAT_AUTOSTART
         value: "true" # API tự spawn `concat-cli serve` khi khởi động
+      # ── Publish worker ──
+      # CHỈ service kiemtien2026-api (node) được chạy publish worker. Hai service
+      # dùng chung 1 DB: nếu cả hai cùng poll `jobs` thì mỗi lần deploy service
+      # này, onModuleInit của service kia reset mọi job `running` về `pending`
+      # → job đang publish bị chạy lại và có thể đăng trùng bài.
+      - key: PUBLISH_WORKER_ENABLED
+        value: "false"
