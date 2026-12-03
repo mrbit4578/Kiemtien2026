@@ -30,7 +30,7 @@ import type { ScriptDto, ImageDto, VoiceDto, VoiceBatchDto, ClipDto } from './dt
  * - openai : chat + image (GPT Image) + voice (OpenAI TTS) + video (Sora 2)
  * - pollinations : image (FLUX schnell, miễn phí không giới hạn) — fallback free khi để auto
  * - novita : chat + image (FLUX.1 Schnell qua /v3beta) + voice (MiniMax Speech-2.8-HD qua /v3)
- * - xai / anthropic / deepseek / experientiallabs / apmix: chỉ chat
+ * - xai / anthropic / deepseek / experientiallabs / apmix / coarena: chỉ chat
  *   (gateway OpenAI-compatible không đảm bảo có image/voice/video).
  */
 
@@ -52,6 +52,7 @@ const CAPABILITIES: Record<string, Capability[]> = {
   deepseek: ['chat'],
   experientiallabs: ['chat'],
   apmix: ['chat'],
+  coarena: ['chat'],
   muse: ['chat'],
   groq: ['chat'],
   moonshot: ['chat'],
@@ -111,6 +112,7 @@ export class VideogenService {
       'deepseek',
       'experientiallabs',
       'apmix',
+      'coarena',
       'muse',
       'groq',
       'moonshot',

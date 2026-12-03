@@ -11,6 +11,7 @@ export type AiProviderId =
   | 'deepseek'
   | 'experientiallabs'
   | 'apmix'
+  | 'coarena'
   | 'muse'
   | 'groq'
   | 'moonshot'
@@ -121,6 +122,18 @@ export const SUPPORTED_PROVIDERS: AiProviderMeta[] = [
       'Miễn phí — model DeepSeek free + GPT free qua Apmix (ID dạng hãng/tên-model), nhập key là chạy ngay.',
     keyNote: 'Có gói miễn phí',
     baseUrl: 'https://api.apmix.ai/v1',
+    kind: 'openai-compatible',
+  },
+  {
+    id: 'coarena',
+    name: 'Coarena',
+    keyUrl: 'https://coarena.ai/account/api',
+    models: ['ergo-1-0', 'deepseek-v4-1-flash-1017'],
+    defaultModel: 'ergo-1-0',
+    description:
+      'Ergo 1.0 (free) + DeepSeek V4.1 Flash qua Coarena — free Model API, nhập key là chạy ngay.',
+    keyNote: 'Có gói miễn phí',
+    baseUrl: 'https://coarena.ai/api/v1',
     kind: 'openai-compatible',
   },
   {

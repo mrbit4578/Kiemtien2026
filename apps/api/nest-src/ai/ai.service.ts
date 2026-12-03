@@ -37,6 +37,7 @@ export const FALLBACK_PRIORITY: AiProviderId[] = [
   'muse',
   'experientiallabs',
   'apmix',
+  'coarena',
   'deepseek',
   'anthropic',
   'xai',

@@ -30,6 +30,7 @@ const PROVIDER_ACCENT: Record<string, string> = {
   deepseek: 'from-violet-500 to-purple-400',
   experientiallabs: 'from-fuchsia-500 to-pink-400',
   apmix: 'from-sky-500 to-indigo-400',
+  coarena: 'from-rose-500 to-red-400',
   muse: 'from-cyan-500 to-blue-600',
   groq: 'from-red-500 to-orange-400',
   moonshot: 'from-amber-400 to-yellow-300',
