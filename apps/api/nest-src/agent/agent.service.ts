@@ -260,6 +260,14 @@ export class AgentService {
       attempts.length > 1
         ? ` Chuỗi đã thử: ${attempts.map((a) => `${a.name} → ${a.message}`).join(' | ')}`
         : ''
+    // Lỗi cuối là key bị từ chối (401/403): nói rõ key của provider cuối cùng
+    // đã chết, kèm chuỗi provider đã thử (nếu có).
+    if (/trả lỗi (401|403)\b/.test(msg)) {
+      throw new HttpException(
+        `API key ${cur.meta.name} đã bị từ chối (có thể đã bị thu hồi). Hãy kết nối lại key mới.${chain}`,
+        HttpStatus.BAD_GATEWAY,
+      )
+    }
     throw new HttpException(
       `Agent chạy lỗi qua ${cur.meta.name}: ${safe}${chain}`,
       HttpStatus.BAD_GATEWAY,
@@ -274,14 +282,18 @@ export class AgentService {
    * hoặc 404 model_not_found — model là do backend chọn (pickAgentModel chỉ lấy
    * model trong danh sách/defaultModel của provider), nên 404 nghĩa là provider
    * này không phục vụ được request với model/key đã cấu hình (VD: key Muse chưa
-   * có quyền dùng muse-spark-1.3) → thử provider khác.
+   * có quyền dùng muse-spark-1.3) → thử provider khác,
+   * hoặc 401/403 — key của provider này bị từ chối (có thể đã bị thu hồi); key
+   * đã được runOnce() đánh dấu invalid, và lỗi này chỉ xuất hiện khi mọi
+   * provider dự phòng đều đã thử hết (VD: key Apmix chết ngày 03/12).
    */
   private isProviderSideError(err: unknown): boolean {
     const msg = err instanceof Error ? err.message : String(err)
     return (
       /Provider trả lỗi (429|5\d\d)\b|không trả về nội dung/.test(msg) ||
       msg.includes(DEGRADED_400_MARKER) ||
-      msg.includes('model_not_found')
+      msg.includes('model_not_found') ||
+      /Provider trả lỗi (401|403)\b/.test(msg)
     )
   }
 
@@ -375,15 +387,15 @@ export class AgentService {
     } catch (err) {
       if (err instanceof HttpException) throw err
       const message = err instanceof Error ? err.message : String(err)
-      // Key bị thu hồi → đánh dấu invalid cho ĐÚNG connection (giống chat())
+      // Key bị thu hồi → đánh dấu invalid cho ĐÚNG connection (giống chat()).
+      // Ném LỖI GỐC (không thay message) để run() coi 401/403 là lỗi phía
+      // provider và thử provider dự phòng tiếp theo; message "key bị từ chối"
+      // được run() gắn lại ở lỗi cuối cùng nếu mọi provider đều hết.
       if (/trả lỗi (401|403)\b/.test(message)) {
         this.prisma.aiConnection
           .update({ where: { id: connId }, data: { status: 'invalid' } })
           .catch(() => {})
-        throw new HttpException(
-          `API key ${runMeta.name} đã bị từ chối (có thể đã bị thu hồi). Hãy kết nối lại key mới.`,
-          HttpStatus.BAD_GATEWAY,
-        )
+        throw err
       }
       // Lỗi phía provider (429/5xx) → ném thô để run() tự thử provider dự phòng
       if (this.isProviderSideError(err)) throw err
