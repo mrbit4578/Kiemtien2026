@@ -10,6 +10,7 @@ import { TinyFishService } from '../ai/tinyfish.service'
 import {
   runAgent,
   buildAgentSystemPrompt,
+  DEGRADED_400_MARKER,
   OpenAiCompatibleBackend,
   GeminiBackend,
   AnthropicBackend,
@@ -215,7 +216,18 @@ export class AgentService {
       try {
         return await this.runOnce(workspaceId, dto, ip, cur.meta, cur.apiKey, cur.connId, fbInfo)
       } catch (err) {
-        if (!this.isProviderSideError(err)) throw err
+        if (!this.isProviderSideError(err)) {
+          // Lỗi cuối không fallback được (VD: 400 từ provider dự phòng) — gắn chuỗi
+          // provider đã thử để user thấy lỗi gốc (VD: Coarena lỗi trước rồi mới tới
+          // VyceAI). Chỉ gắn khi lỗi là 5xx (wrapper của runOnce); lỗi 400 do user
+          // (VD: tool không tồn tại) giữ nguyên để không đổi status code.
+          if (attempts.length > 0 && err instanceof HttpException && err.getStatus() >= 500) {
+            const msg = err instanceof Error ? err.message : String(err)
+            const chain = ` Chuỗi đã thử: ${attempts.map((a) => `${a.name} → ${a.message}`).join(' | ')}`
+            throw new HttpException(`${msg}${chain}`, HttpStatus.BAD_GATEWAY)
+          }
+          throw err
+        }
         lastErr = err
         attempts.push({
           name: cur.meta.name,
@@ -256,11 +268,16 @@ export class AgentService {
 
   /**
    * Lỗi phía provider/server giữa chừng (đáng thử provider khác): 429/5xx từ backend,
-   * hoặc provider trả 200 nhưng nội dung rỗng nhiều lần (VD: model free APInex quá tải).
+   * hoặc provider trả 200 nhưng nội dung rỗng nhiều lần (VD: model free APInex quá tải),
+   * hoặc 400 invalid_request mà gateway vẫn trả sau khi đã thử payload tối giản
+   * (DEGRADED_400_MARKER — provider không phục vụ được request, VD: VyceAI).
    */
   private isProviderSideError(err: unknown): boolean {
     const msg = err instanceof Error ? err.message : String(err)
-    return /Provider trả lỗi (429|5\d\d)\b|không trả về nội dung/.test(msg)
+    return (
+      /Provider trả lỗi (429|5\d\d)\b|không trả về nội dung/.test(msg) ||
+      msg.includes(DEGRADED_400_MARKER)
+    )
   }
 
   /** Một lượt chạy agent với đúng 1 key. Lỗi 429/5xx được ném THÔ để run() thử provider khác. */

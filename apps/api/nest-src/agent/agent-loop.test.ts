@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   runAgent,
   buildAgentSystemPrompt,
+  DEGRADED_400_MARKER,
   GeminiBackend,
   OpenAiCompatibleBackend,
   type AgentMessage,
@@ -539,6 +540,77 @@ describe('OpenAiCompatibleBackend — retry 400 tool_use_failed', () => {
         /Provider trả lỗi 429/,
       )
       assert.equal(mock.calls(), 4)
+    } finally {
+      mock.restore()
+    }
+  })
+})
+
+describe('OpenAiCompatibleBackend — 400 invalid_request sau degraded retry (VyceAI)', () => {
+  const VYCEAI_400_BODY = JSON.stringify({
+    error: {
+      message: 'Invalid request. Please check your input and try again.',
+      type: 'invalid_request_error',
+      param: null,
+      code: 'invalid_request',
+      request_id: 'n/a',
+    },
+  })
+  const okBody = (text: string) =>
+    JSON.stringify({ choices: [{ message: { content: text, tool_calls: [] } }] })
+
+  function mockFetchRecord(responses: Array<{ status: number; body: string }>) {
+    const origFetch = globalThis.fetch
+    const bodies: Array<Record<string, unknown>> = []
+    let calls = 0
+    ;(globalThis as any).fetch = async (_url: string, init: any) => {
+      bodies.push(JSON.parse(init.body))
+      const r = responses[Math.min(calls, responses.length - 1)]
+      calls++
+      return new Response(r.body, {
+        status: r.status,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+    return {
+      calls: () => calls,
+      bodies,
+      restore: () => {
+        globalThis.fetch = origFetch
+      },
+    }
+  }
+
+  it('VyceAI 400 cả khi đã bỏ tools → lỗi mang dấu degraded để thử provider khác', async () => {
+    const mock = mockFetchRecord([
+      { status: 400, body: VYCEAI_400_BODY },
+      { status: 400, body: VYCEAI_400_BODY },
+    ])
+    try {
+      const backend = new OpenAiCompatibleBackend('https://vyceai.com/v1', 'key', 'claude-sonnet-4-6', 2048)
+      await assert.rejects(
+        backend.send([{ role: 'user', content: 'hi' }], [timeTool]),
+        new RegExp(DEGRADED_400_MARKER),
+      )
+      assert.equal(mock.calls(), 2)
+      assert.ok(!('tools' in mock.bodies[1]), 'lần thử lại không gửi tools')
+      assert.ok(!('tool_choice' in mock.bodies[1]), 'lần thử lại không gửi tool_choice')
+    } finally {
+      mock.restore()
+    }
+  })
+
+  it('VyceAI 400 có tools rồi 200 không tools → degraded:true', async () => {
+    const mock = mockFetchRecord([
+      { status: 400, body: VYCEAI_400_BODY },
+      { status: 200, body: okBody('xong') },
+    ])
+    try {
+      const backend = new OpenAiCompatibleBackend('https://vyceai.com/v1', 'key', 'claude-sonnet-4-6', 2048)
+      const turn = await backend.send([{ role: 'user', content: 'hi' }], [timeTool])
+      assert.equal(turn.text, 'xong')
+      assert.equal(turn.degraded, true)
+      assert.equal(mock.calls(), 2)
     } finally {
       mock.restore()
     }

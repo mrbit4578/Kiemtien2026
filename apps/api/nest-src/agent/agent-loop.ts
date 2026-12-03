@@ -56,6 +56,15 @@ const PROVIDER_TIMEOUT_MS = 90_000
 /** Chờ giữa các lần thử lại khi provider trả 200 nhưng nội dung rỗng (glitch thoáng qua). */
 const EMPTY_CONTENT_RETRY_MS = 800
 
+/**
+ * Đánh dấu lỗi 400 mà gateway vẫn trả sau khi backend đã thử lại với payload
+ * tối giản (bỏ tools/tool_choice). Request lúc này chỉ còn {model, messages,
+ * max_tokens} chuẩn — gateway từ chối nghĩa là provider không phục vụ được
+ * request này (kênh/model lỗi phía gateway, VD: VyceAI 400 cả khi đã bỏ tools),
+ * KHÔNG phải lỗi do user → agent được thử provider dự phòng tiếp theo.
+ */
+export const DEGRADED_400_MARKER = 'gateway vẫn từ chối sau khi đã bỏ tools'
+
 function toolSchemaForPrompt(tool: ToolDefinition): Record<string, unknown> {
   return {
     name: tool.name,
@@ -224,6 +233,13 @@ export class OpenAiCompatibleBackend implements ChatBackend {
         continue
       }
       lastErr = new Error(`Provider trả lỗi ${res.status}: ${text.slice(0, 300)}`)
+      // 400 invalid_request mà gateway vẫn trả sau lần thử không tools → provider
+      // không phục vụ được request này → đánh dấu để AgentService thử provider khác.
+      if (degraded && res.status === 400 && isInvalidRequestBody(text)) {
+        lastErr = new Error(
+          `Provider trả lỗi 400: ${text.slice(0, 300)} (${DEGRADED_400_MARKER})`,
+        )
+      }
       if (attempt >= maxAttempts) break
       const waitMs = retryDelayMs(res, text)
       if (waitMs > 0) {
