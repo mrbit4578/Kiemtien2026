@@ -13,6 +13,7 @@ export type AiProviderId =
   | 'apmix'
   | 'coarena'
   | 'muse'
+  | 'muse-router'
   | 'groq'
   | 'moonshot'
   | 'tinyfish'
@@ -23,7 +24,7 @@ export type AiProviderId =
   | 'utim'
   | 'novita'
 
-type ProviderKind = 'gemini' | 'openai-compatible' | 'anthropic' | 'tinyfish' | 'pollinations'
+type ProviderKind = 'gemini' | 'openai-compatible' | 'anthropic' | 'tinyfish' | 'pollinations' | 'muse-router'
 
 export interface AiProviderMeta {
   id: AiProviderId
@@ -146,6 +147,30 @@ export const SUPPORTED_PROVIDERS: AiProviderMeta[] = [
       'Model dòng Muse của Meta qua Model API (chuẩn OpenAI). Tạo key tại dev.meta.ai → API keys.',
     baseUrl: 'https://api.meta.ai/v1',
     kind: 'openai-compatible',
+  },
+  {
+    id: 'muse-router',
+    name: 'Muse Router',
+    keyUrl: 'https://router.mrbit-kiemtien.com',
+    models: [
+      'muse-spark-1.3',
+      'muse-spark-1.1',
+      'muse-chat-v2',
+      'muse-omni-flash',
+      'gpt-4o-muse',
+      'muse-coder',
+      'muse-analyst',
+      'muse-assistant',
+      'muse-creative',
+      'muse-researcher',
+      'muse-wonder-1.0',
+    ],
+    defaultModel: 'muse-spark-1.3',
+    description:
+      'Gateway muse2026 riêng của bạn (chuẩn OpenAI): tầng 1 miễn phí + tầng 2 River DeepSeek. Tên model là alias của router, không phải model gốc của Meta.',
+    keyNote: 'Gateway riêng — miễn phí',
+    baseUrl: 'https://router.mrbit-kiemtien.com/v1',
+    kind: 'muse-router',
   },
   {
     id: 'groq',

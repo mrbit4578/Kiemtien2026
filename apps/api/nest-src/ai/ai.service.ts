@@ -35,6 +35,7 @@ export const FALLBACK_PRIORITY: AiProviderId[] = [
   'gemini',
   'vyceai',
   'muse',
+  'muse-router',
   'experientiallabs',
   'apmix',
   'coarena',
@@ -93,6 +94,9 @@ export class AiService {
           break
         case 'anthropic':
           valid = await this.validateAnthropic(meta, apiKey)
+          break
+        case 'muse-router':
+          valid = await this.validateRouter(meta, apiKey)
           break
         case 'tinyfish':
           valid = await this.validateTinyFish(apiKey)
@@ -164,6 +168,28 @@ export class AiService {
       // body không parse được → không kết luận
     }
     return false
+  }
+
+  /**
+   * Muse Router không có endpoint kiểm tra key riêng và GET /v1/models
+   * của router là công khai (không cần auth) → validate bằng 1 chat
+   * completion tối thiểu. 401/403 → key sai; ok → key hợp lệ.
+   */
+  private async validateRouter(meta: AiProviderMeta, apiKey: string): Promise<boolean> {
+    const res = await fetchTimeout(`${meta.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: 'muse-spark-1.3',
+        messages: [{ role: 'user', content: 'ping' }],
+        max_tokens: 1,
+      }),
+    }, VALIDATE_TIMEOUT_MS)
+    if (res.status === 401 || res.status === 403) return false
+    return res.ok
   }
 
   /**
