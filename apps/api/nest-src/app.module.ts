@@ -15,6 +15,7 @@ import { RagModule } from './rag/rag.module'
 import { AgentModule } from './agent/agent.module'
 import { CanvaModule } from './canva/canva.module'
 import { RenderModule } from './render/render.module'
+import { UgcModule } from './ugc/ugc.module'
 import { VideoModule } from './video/video.module'
 import { VideogenModule } from './videogen/videogen.module'
 import { WooCommerceModule } from './woocommerce/woocommerce.module'
@@ -40,6 +41,7 @@ import { McpModule } from './mcp/mcp.module'
     CanvaModule,
     RenderModule,
     VideoModule,
+    UgcModule,
     VideogenModule,
     WooCommerceModule,
     NicheModule,
