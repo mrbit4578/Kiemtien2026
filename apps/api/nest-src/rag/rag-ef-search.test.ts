@@ -98,18 +98,22 @@ describe('A4 — hnsw.ef_search trên connection lạnh (DB thật)', () => {
   })
 
   it('dense query thật (filter workspace + space) trả đủ top-K với ef_search=200', async () => {
-    const row = await prisma.$queryRawUnsafe<
-      Array<{ workspaceId: string; embeddingSpace: string; embedding: string }>
-    >(
-      `SELECT "workspaceId", "embeddingSpace", "embedding"::text AS embedding
-       FROM chunks
-       WHERE "embedding" IS NOT NULL AND "embeddingSpace" IS NOT NULL
-       LIMIT 1`,
-    )
-    assert.equal(row.length, 1, 'cần dữ liệu chunk có embedding để đo')
-    const { workspaceId, embeddingSpace, embedding } = row[0]
-
+    // DB test mới không có embedding. Tạo tập riêng, gồm cả vector khác namespace,
+    // rồi xóa trong cùng transaction. Không đọc hay sửa tài liệu sẵn có.
+    const embeddingSpace = 'test:offline:1536'
+    const embedding = JSON.stringify([1, ...Array(1535).fill(0)])
     const ids = await prisma.$transaction(async (tx) => {
+      const { id: workspaceId } = await tx.workspace.create({ data: { ownerId: 'test', name: 'RAG test' } })
+      const doc = await tx.document.create({
+        data: { workspaceId, title: 'RAG test', sourceType: 'text', status: 'ready', chunkCount: 12 },
+      })
+      await tx.$executeRaw`
+        INSERT INTO chunks (id, "workspaceId", "documentId", content, embedding, "embeddingSpace")
+        SELECT ${doc.id} || '-' || n, ${workspaceId}, ${doc.id}, 'test',
+               (ARRAY[1.0, (n % 10 + 1) / 100.0]::real[] || array_fill(0::real, ARRAY[1534]))::vector,
+               CASE WHEN n <= 10 THEN ${embeddingSpace} ELSE 'another-space' END
+        FROM generate_series(1, 12) AS n
+      `
       await tx.$queryRawUnsafe(SET_CONFIG_SQL, '200')
       const rows = await tx.$queryRawUnsafe<Array<{ id: string }>>(
         `SELECT c."id" FROM "chunks" c
@@ -122,6 +126,8 @@ describe('A4 — hnsw.ef_search trên connection lạnh (DB thật)', () => {
         embeddingSpace,
         embedding,
       )
+      assert.ok(rows.every((r) => !r.id.endsWith('-11') && !r.id.endsWith('-12')), 'lọc đúng namespace')
+      await tx.workspace.delete({ where: { id: workspaceId } })
       return rows.map((r) => r.id)
     })
     assert.equal(ids.length, 8, 'ef_search=200 phải trả đủ 8 chunk')
