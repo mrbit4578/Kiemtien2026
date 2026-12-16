@@ -1,3 +1,4 @@
+import { ugcPublishBlockers } from '../ugc/compliance'
 import {
   Controller,
   Get,
@@ -382,6 +383,14 @@ export class ContentController {
     return updated
   }
 
+  private async assertPublishable(workspaceId: string, item: { id: string; caption: string; approvalStatus: string }) {
+    if (item.approvalStatus !== 'approved') {
+      throw new BadRequestException('Content chưa được approve, không thể publish.')
+    }
+    const blockers = await ugcPublishBlockers(this.prisma, workspaceId, item)
+    if (blockers.length) throw new BadRequestException(blockers.join(' '))
+  }
+
   /** POST /content/:id/publish — kiểm tra approval + consent, tạo Job idempotent */
   @Post(':id/publish')
   @HttpCode(200)
@@ -395,10 +404,7 @@ export class ContentController {
     const item = await this.prisma.contentItem.findFirst({ where: { id, workspaceId } })
     if (!item) throw new NotFoundException('Không tìm thấy content.')
 
-    // Guard 1: content PHẢI được approve trước khi publish
-    if (item.approvalStatus !== 'approved') {
-      throw new BadRequestException('Content chưa được approve, không thể publish.')
-    }
+    await this.assertPublishable(workspaceId, item)
 
     const connection = await this.prisma.connection.findFirst({
       where: { id: dto.connectionId, workspaceId },
@@ -495,6 +501,7 @@ export class ContentController {
     const workspaceId = requireWorkspaceId(session)
     const item = await this.prisma.contentItem.findFirst({ where: { id, workspaceId } })
     if (!item) throw new NotFoundException('Không tìm thấy content.')
+    await this.assertPublishable(workspaceId, item)
     const connection = await this.prisma.connection.findFirst({
       where: { id: dto.connectionId, workspaceId },
     })
@@ -560,9 +567,15 @@ export class ContentController {
     if (Object.keys(data).length === 0) {
       return item
     }
+    // Việc dời lịch không thay đổi bản đã duyệt. Caption hoặc media UGC mới cần duyệt lại.
+    const changed = (data.caption !== undefined && data.caption !== item.caption) ||
+      (data.assetUrl !== undefined && data.assetUrl !== item.assetUrl)
+    const linked = changed && await this.prisma.videoProject.findFirst({
+      where: { workspaceId, contentItemId: item.id, seriesPlanId: { not: null } }, select: { id: true },
+    })
     const updated = await this.prisma.contentItem.update({
       where: { id: item.id },
-      data,
+      data: linked ? { ...data, status: 'draft', approvalStatus: 'pending' } : data,
     })
     // Đồng bộ job đang chờ: nếu đã có job pending thì đổi nextRunAt theo,
     // để "xóa lịch" có tác dụng ngay cả khi job đã được tạo trước đó.
@@ -610,8 +623,14 @@ export class ContentController {
     if (running > 0) {
       throw new ConflictException('Bài viết đang được xử lý, không thể xóa lúc này. Hãy thử lại sau.')
     }
-    await this.prisma.job.deleteMany({ where: { contentItemId: item.id } })
-    await this.prisma.contentItem.delete({ where: { id: item.id } })
+    await this.prisma.$transaction([
+      this.prisma.job.deleteMany({ where: { contentItemId: item.id } }),
+      this.prisma.videoProject.updateMany({
+        where: { workspaceId, contentItemId: item.id, seriesPlanId: { not: null } },
+        data: { contentItemId: null },
+      }),
+      this.prisma.contentItem.delete({ where: { id: item.id } }),
+    ])
     await this.audit.log({
       workspaceId,
       actorId: workspaceId,
