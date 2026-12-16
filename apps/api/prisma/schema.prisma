@@ -38,6 +38,8 @@ model Workspace {
   aiConnections AiConnection[]
   chatSessions ChatSession[]
   videoProjects VideoProject[]
+  ugcActors     UgcActor[]
+  ugcPlans      UgcSeriesPlan[]
   contentItems ContentItem[]
   documents   Document[]
   entities    Entity[]
@@ -220,6 +222,50 @@ model ChatMessage {
   @@map("chat_messages")
 }
 
+// Nhân vật có thể dùng lại. Mỗi dự án lưu bản chụp mô tả và prompt tại lúc tạo.
+model UgcActor {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  name          String
+  appearance    String
+  voiceStyle    String
+  anchorPrompt  String
+  seed          String?
+  referenceUrl  String?
+  realPerson    Boolean  @default(false)
+  consentStatus String   @default("na") // na | none | obtained
+  status        String   @default("active") // active | archived
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  plans     UgcSeriesPlan[]
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, updatedAt])
+  @@map("ugc_actors")
+}
+
+// Khóa ghép ràng buộc ngày, nhân vật và workspace. Tiến độ lấy trực tiếp từ VideoProject.
+model UgcSeriesPlan {
+  id          String   @id @default(cuid())
+  workspaceId String
+  actorId     String
+  actorName   String
+  topic       String
+  provider    String
+  model       String
+  createdAt   DateTime @default(now())
+
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor    UgcActor       @relation(fields: [workspaceId, actorId], references: [workspaceId, id], onDelete: NoAction, onUpdate: NoAction)
+  projects VideoProject[]
+
+  @@unique([workspaceId, actorId, id])
+  @@index([workspaceId, createdAt])
+  @@map("ugc_series_plans")
+}
+
 // ─── Video Faceless (pipeline từ tín hiệu viral → sản phẩm gốc) ───────────
 // Spec: docs/faceless-video-system.md
 // Mỗi project là một gói sản phẩm: brief + script + evidence + rights +
@@ -229,6 +275,10 @@ model VideoProject {
   workspaceId    String
   title          String
   series         String?  // format series lặp lại, VD "3 phút kiểm chứng"
+  actorId        String?
+  seriesPlanId   String?
+  seriesDay      Int?     // 1–7, cùng null với actorId và seriesPlanId ở dự án cũ
+  seriesPlan     UgcSeriesPlan? @relation(fields: [workspaceId, actorId, seriesPlanId], references: [workspaceId, actorId, id], onDelete: NoAction, onUpdate: NoAction)
   viralSourceUrl String?  // URL video viral THAM KHẢO — chỉ phân tích, không tải
   sourceNote     String?  @db.Text // phân tích nguồn: chủ đề/hook/claim/format
   stage          String   @default("intake") // intake|analysis|angle|research|script|assets|voice|edit|qa|publish
@@ -252,6 +302,7 @@ model VideoProject {
   economics VideoEconomics?
 
   @@index([workspaceId, updatedAt])
+  @@unique([seriesPlanId, seriesDay])
   @@map("video_projects")
 }
 
