@@ -479,7 +479,7 @@ export class AiService {
 
     for (const fbConn of others) {
       const fbMeta = getProviderMeta(fbConn.provider)
-      if (!fbMeta) continue
+      if (!fbMeta || fbMeta.kind === 'tinyfish' || fbMeta.kind === 'pollinations') continue
       try {
         const fbKey = this.decryptConnKey(fbConn.keyCipher)
         // Model của provider chính có thể không tồn tại ở provider dự phòng
