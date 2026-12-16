@@ -235,7 +235,7 @@ function ProjectList({ onSelect, onStudio }: { onSelect: (id: string) => void; o
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-white flex items-center gap-2">
             <Clapperboard className="w-5 h-5 text-brand-emerald" />
@@ -247,7 +247,10 @@ function ProjectList({ onSelect, onStudio }: { onSelect: (id: string) => void; o
             rồi gửi sang Content Studio để xuất bản.
           </p>
         </div>
-        <div className="flex gap-2 shrink-0">
+        <div className="flex flex-wrap gap-2">
+          <Link href="/video-faceless/ugc" className={btnGhost + ' flex items-center gap-2 text-emerald-300'}>
+            <Sparkles className="w-4 h-4" /> UGC • Series 7 ngày
+          </Link>
           <button onClick={onStudio} className={btnGhost}>
             <Zap className="w-4 h-4" /> Studio tạo video
           </button>
@@ -449,9 +452,16 @@ function ProjectDetail({ id, initialTab, onBack }: { id: string; initialTab?: st
 
   return (
     <div className="space-y-5">
-      <button onClick={onBack} className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white">
-        <ArrowLeft className="w-4 h-4" /> Tất cả dự án
-      </button>
+      <div className="flex gap-4 flex-wrap text-xs">
+        <button onClick={onBack} className="flex items-center gap-1.5 text-slate-400 hover:text-white">
+          <ArrowLeft className="w-4 h-4" /> Tất cả dự án
+        </button>
+        {project.seriesPlanId && (
+          <Link href={`/video-faceless/ugc?plan=${project.seriesPlanId}&day=${project.seriesDay}`} className="text-emerald-300">
+            Về series UGC • Ngày {project.seriesDay}
+          </Link>
+        )}
+      </div>
 
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
