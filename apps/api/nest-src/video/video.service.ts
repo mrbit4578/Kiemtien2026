@@ -1,3 +1,4 @@
+import { ugcBlockers } from '../ugc/compliance'
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
 import { AuditLogService } from '../audit/audit.service'
@@ -399,7 +400,10 @@ Nguyên tắc ràng buộc (bắt buộc tuân thủ):
   }
 
   async updateProject(workspaceId: string, id: string, dto: UpdateVideoProjectDto) {
-    await this.requireProject(workspaceId, id)
+    const project = await this.requireProject(workspaceId, id)
+    if (project.seriesPlanId && (dto.briefJson !== undefined || dto.contentItemId !== undefined)) {
+      throw new BadRequestException('Không thể thay đổi hồ sơ UGC gốc hoặc liên kết Content Studio trực tiếp.')
+    }
     if (dto.stage && !VIDEO_STAGES.includes(dto.stage as (typeof VIDEO_STAGES)[number])) {
       throw new BadRequestException('stage không hợp lệ.')
     }
@@ -423,6 +427,9 @@ Nguyên tắc ràng buộc (bắt buộc tuân thủ):
 
   async deleteProject(workspaceId: string, id: string, ip?: string) {
     const project = await this.requireProject(workspaceId, id)
+    if (project.seriesPlanId && project.contentItemId) {
+      throw new BadRequestException('Cần giữ dự án UGC đã gửi sang Content Studio để kiểm tra quyền.')
+    }
     await this.prisma.videoProject.delete({ where: { id } })
     await this.audit.log({
       workspaceId,
@@ -530,7 +537,7 @@ Nguyên tắc ràng buộc (bắt buộc tuân thủ):
 
   /** Kiểm tra publish-readiness: asset nào chưa cleared thì chặn. */
   async checkPublishReadiness(workspaceId: string, id: string) {
-    await this.requireProject(workspaceId, id)
+    const project = await this.requireProject(workspaceId, id)
     const assets = await this.prisma.videoAsset.findMany({ where: { projectId: id } })
     const blocking = assets.filter((a) => a.status !== 'cleared')
     const claims = await this.prisma.videoClaim.findMany({ where: { projectId: id } })
@@ -540,7 +547,13 @@ Nguyên tắc ràng buộc (bắt buộc tuân thủ):
     // Checklist tuân thủ (playbook chương 09): nhãn AI, khai báo thương mại, quyền nhạc.
     const compliance = await this.getCompliance(workspaceId, id)
     const complianceBlockers: string[] = []
-    if (!compliance) {
+    if (project.seriesPlanId) {
+      const [actor, entries] = await Promise.all([
+        this.prisma.ugcActor.findFirst({ where: { workspaceId, id: project.actorId } }),
+        this.prisma.videoAiEntry.findMany({ where: { projectId: id } }),
+      ])
+      complianceBlockers.push(...ugcBlockers(project, actor, entries, assets, claims))
+    } else if (!compliance) {
       complianceBlockers.push('Chưa khai báo checklist tuân thủ xuất bản (nhãn AI, khai báo thương mại, quyền nhạc).')
     } else {
       if (compliance.aiLabelRequired && !compliance.aiLabelApplied) {
@@ -713,25 +726,30 @@ Nguyên tắc ràng buộc (bắt buộc tuân thủ):
    */
   async sendToContentStudio(workspaceId: string, id: string, ip?: string) {
     const project = await this.requireProject(workspaceId, id)
+    if (project.seriesPlanId && project.contentItemId) {
+      return { ok: true, contentItemId: project.contentItemId }
+    }
     const readiness = await this.checkPublishReadiness(workspaceId, id)
     if (!readiness.ready) {
       throw new BadRequestException(
         `Chưa đủ điều kiện xuất bản: ${readiness.blockingAssets.length} asset chưa cleared, ` +
-          `${readiness.riskyClaims.length} claim rủi ro cao chưa xác minh.`,
+          `${readiness.riskyClaims.length} claim rủi ro cao chưa xác minh. ` + readiness.complianceBlockers.join(' '),
       )
     }
     if (!project.caption?.trim()) {
       throw new BadRequestException('Project chưa có caption — hãy chốt kịch bản trước.')
     }
-    const item = await this.prisma.contentItem.create({
-      data: {
-        workspaceId,
-        caption: project.caption.trim(),
-        status: 'draft',
-        approvalStatus: 'pending',
-      },
+    const item = await this.prisma.$transaction(async (tx) => {
+      const draft = await tx.contentItem.create({
+        data: { workspaceId, caption: project.caption.trim(), status: 'draft', approvalStatus: 'pending' },
+      })
+      const linked = await tx.videoProject.updateMany({
+        where: { id, workspaceId, ...(project.seriesPlanId && { contentItemId: null, updatedAt: project.updatedAt }) },
+        data: { contentItemId: draft.id },
+      })
+      if (!linked.count) throw new BadRequestException('Dự án đã thay đổi. Hãy tải lại trước khi gửi.')
+      return draft
     })
-    await this.prisma.videoProject.update({ where: { id }, data: { contentItemId: item.id } })
     await this.audit.log({
       workspaceId,
       actorId: workspaceId,

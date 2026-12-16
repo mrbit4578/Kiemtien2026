@@ -1,3 +1,4 @@
+import { ugcPublishBlockers } from '../ugc/compliance'
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
 import { AuditLogService } from '../audit/audit.service'
@@ -399,6 +400,8 @@ export class PublishWorkerService implements OnModuleInit, OnModuleDestroy {
     if (item.approvalStatus !== 'approved') {
       throw new OrhError('INVALID_STATE', 'Content chưa được approve.', false)
     }
+    const blockers = await ugcPublishBlockers(this.prisma, connection.workspaceId, item)
+    if (blockers.length) throw new OrhError('CONTENT_REJECTED', blockers.join(' '), false)
     if (connection.status !== 'active') {
       throw new OrhError(
         'CONNECTION_NOT_FOUND',
