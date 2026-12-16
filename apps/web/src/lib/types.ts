@@ -326,6 +326,9 @@ export interface VideoAiEntry {
 }
 
 export interface VideoProjectDetail extends VideoProjectSummary {
+  actorId?: string | null
+  seriesPlanId?: string | null
+  seriesDay?: number | null
   viralSourceUrl: string | null
   sourceNote: string | null
   angle: string | null
