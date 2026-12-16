@@ -50,14 +50,14 @@ function mockFetch(handler: (url: string, init?: any) => { status: number; body:
   }
 }
 
-describe('videogen image() fallback (chuỗi Pollinations → Gemini → OpenAI)', () => {
+describe('videogen image() fallback (chuỗi VyceAI → Pollinations → Gemini → OpenAI → Novita)', () => {
   let restore: (() => void) | null = null
   afterEach(() => {
     restore?.()
     restore = null
   })
 
-  it('auto: Pollinations 429 → tự thử Gemini (đúng nhãn UI "Tự động (Pollinations → Gemini → OpenAI)")', async () => {
+  it('auto khi thiếu VyceAI: Pollinations 429 → tự thử Gemini', async () => {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47])
     const svc = makeService(
       {
@@ -110,7 +110,7 @@ describe('videogen image() fallback (chuỗi Pollinations → Gemini → OpenAI)
     restore = mockFetch(() => ({ status: 429, body: QUOTA_429_BODY }))
     await assert.rejects(
       () => svc.image('ws1', { prompt: 'a cat' } as any),
-      /Đã thử: Pollinations\.ai \(hết quota\); Google Gemini \(hết quota\); openai \(chưa kết nối\)/,
+      /Đã thử: vyceai \(chưa kết nối\); Pollinations\.ai \(hết quota\); Google Gemini \(hết quota\); openai \(chưa kết nối\); novita \(chưa kết nối\)/,
     )
   })
 
