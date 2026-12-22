@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { Header } from '../components/Header';
 import './globals.css';
+import './globals-2.css';
+import './globals-3.css';
 
 export const metadata: Metadata = {
   title: { default: 'Kiemtien2026 · OpenRemoteHub', template: '%s | Kiemtien2026' },
