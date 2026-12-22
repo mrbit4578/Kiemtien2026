@@ -318,6 +318,12 @@ export function InteractiveKnowledgeGraph() {
   const [zoomLevel, setZoomLevel] = useState<number>(1)
   const [nodes, setNodes] = useState<GraphNode[]>([])
   const [links, setLinks] = useState<GraphLink[]>(DEFAULT_LINKS)
+  // Vị trí animation sống trong ref: cập nhật 60fps bằng setNodes sẽ rerender
+  // toàn bộ trang chủ liên tục và làm nghẽn điều hướng Next Link từ trang chủ.
+  const nodesRef = useRef<GraphNode[]>([])
+  useEffect(() => {
+    nodesRef.current = nodes
+  }, [nodes])
 
   // ── AI Niche Scanner: agent tìm ngách mới & vùng tối ưu ──
   // Cấu trúc chọn provider/model bê nguyên từ AI Chat Pro
@@ -752,7 +758,7 @@ export function InteractiveKnowledgeGraph() {
   // Animation Loop with simple force layout
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas || nodes.length === 0) return
+    if (!canvas || nodesRef.current.length === 0) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
@@ -768,8 +774,8 @@ export function InteractiveKnowledgeGraph() {
 
       // Draw Links
       links.forEach((link) => {
-        const sourceNode = nodes.find((n) => n.id === link.source)
-        const targetNode = nodes.find((n) => n.id === link.target)
+        const sourceNode = nodesRef.current.find((n) => n.id === link.source)
+        const targetNode = nodesRef.current.find((n) => n.id === link.target)
 
         if (sourceNode && targetNode && sourceNode.x && sourceNode.y && targetNode.x && targetNode.y) {
           ctx.beginPath()
@@ -791,7 +797,7 @@ export function InteractiveKnowledgeGraph() {
       })
 
       // Draw Nodes
-      nodes.forEach((node) => {
+      nodesRef.current.forEach((node) => {
         if (!node.x || !node.y) return
 
         const isFilteredOut = selectedCategory !== 'all' && node.category !== selectedCategory
@@ -854,19 +860,13 @@ export function InteractiveKnowledgeGraph() {
 
       ctx.restore()
 
-      // Slight floating motion
-      setNodes((prevNodes) =>
-        prevNodes.map((n) => {
-          let x = (n.x || 400) + (n.vx || 0)
-          let y = (n.y || 260) + (n.vy || 0)
-
-          // Bounce within bounds
-          if (x < 60 || x > 740) n.vx = -(n.vx || 0.2)
-          if (y < 60 || y > 460) n.vy = -(n.vy || 0.2)
-
-          return { ...n, x, y }
-        })
-      )
+      // Slight floating motion — mutate ref, không setState mỗi frame.
+      nodesRef.current.forEach((n) => {
+        n.x = (n.x || 400) + (n.vx || 0)
+        n.y = (n.y || 260) + (n.vy || 0)
+        if (n.x < 60 || n.x > 740) n.vx = -(n.vx || 0.2)
+        if (n.y < 60 || n.y > 460) n.vy = -(n.vy || 0.2)
+      })
 
       animationId = requestAnimationFrame(render)
     }
@@ -876,7 +876,7 @@ export function InteractiveKnowledgeGraph() {
     return () => {
       cancelAnimationFrame(animationId)
     }
-  }, [nodes, links, selectedNode, selectedCategory, zoomLevel])
+  }, [nodes.length, links, selectedNode, selectedCategory, zoomLevel, usedNiches])
 
   // Handle Canvas Click to select node
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -887,7 +887,7 @@ export function InteractiveKnowledgeGraph() {
     const clickY = (e.clientY - rect.top - canvas.height / 2) / zoomLevel + canvas.height / 2
 
     // Find clicked node
-    const found = nodes.find((n) => {
+    const found = nodesRef.current.find((n) => {
       if (!n.x || !n.y) return false
       const dist = Math.sqrt((n.x - clickX) ** 2 + (n.y - clickY) ** 2)
       return dist <= n.val + 5
