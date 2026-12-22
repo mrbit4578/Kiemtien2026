@@ -17,6 +17,8 @@ import {
   Map,
   Clapperboard,
   Store,
+  Tag,
+  CircleQuestionMark,
 } from 'lucide-react'
 
 import { useSession } from '../context/SessionContext'
@@ -37,6 +39,8 @@ export function Navbar() {
     { href: '/settings/connections', label: 'Kết nối & Bảo mật', icon: ShieldCheck },
     { href: '/settings/woocommerce', label: 'WooCommerce', icon: Store },
     { href: '/huong-dan', label: 'Hướng dẫn', icon: Map },
+    { href: '/bang-gia', label: 'Bảng giá', icon: Tag },
+    { href: '/faq', label: 'FAQ', icon: CircleQuestionMark },
   ]
 
   return (
@@ -62,7 +66,7 @@ export function Navbar() {
           </div>
         </Link>
 
-        {/* Navigation Tabs — cuộn ngang thay vì tràn/clipped: 11 mục không vừa 1 hàng
+        {/* Navigation Tabs — cuộn ngang thay vì tràn/clipped: 13 mục không vừa 1 hàng
             ở màn 1280px, trước đây các mục cuối bị đẩy ra ngoài vùng bấm được. */}
         <nav className="hidden lg:flex items-center gap-1 overflow-x-auto whitespace-nowrap flex-1 min-w-0 mx-4 scrollbar-none">
           {navItems.map((item) => {
