@@ -1,0 +1,51 @@
+          }
+        ]
+      ]
+    },
+    "Tạo nháp tiếng Việt giả lập": {
+      "main": [
+        [
+          {
+            "node": "Chờ duyệt hoặc đọc quyết định giả lập",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chờ duyệt hoặc đọc quyết định giả lập": {
+      "main": [
+        [
+          {
+            "node": "Đã duyệt và lịch hợp lệ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Đã duyệt và lịch hợp lệ?": {
+      "main": [
+        [
+          {
+            "node": "Ghi lịch giả lập",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kết thúc với trạng thái duyệt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

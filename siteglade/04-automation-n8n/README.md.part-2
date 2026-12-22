@@ -1,0 +1,35 @@
+- **Trigger:** Schedule Trigger mỗi 5 phút (cấu hình mẫu). **Node:** Schedule → Postgres lấy lịch đã duyệt đến hạn nhắc → Loop Over Items → Switch nền tảng → ghi tác vụ thông báo → Telegram/email placeholder → cập nhật kết quả.
+- **Rẽ nhánh:** chỉ nhắc TikTok/Facebook; bỏ qua lịch hủy, đã đăng hoặc bản lịch cũ. Tìm cả các tác vụ đến hạn chưa xử lý để phục hồi sau gián đoạn.
+- **Retry/idempotency:** tác vụ duy nhất theo `scheduleId + revision + loại nhắc`; worker nhận việc bằng lease hoặc khóa hàng. Retry gửi theo quy ước chung, ghi lỗi theo từng lịch.
+- **Log:** `scheduleId`, `revision`, nền tảng, hạn nhắc, kết quả gửi. **Biến mẫu:** `DEMO_REMINDER_OFFSET_MIN=30`, `DEMO_REMINDER_CHANNEL=email`.
+
+```json
+{"input":{"scheduleId":"sched-demo-01","revision":1,"platform":"facebook","status":"approved","scheduledAt":"2026-12-24T10:00:00+07:00"},"output":{"remindAt":"2026-12-24T09:30:00+07:00","status":"reminder_queued"}}
+```
+
+## D. FAQ không trả lời được → ticket → nhân viên
+
+- **Trigger:** Webhook sự kiện tin nhắn qua NestJS. **Node:** Webhook → Validate → tra FAQ đã duyệt → IF có câu trả lời phù hợp → trả lời; nhánh còn lại → upsert ticket → ghi tác vụ chuyển nhân viên → phản hồi xác nhận tiếp nhận.
+- **Rẽ nhánh:** không có câu phù hợp, tra cứu lỗi kéo dài hoặc khách yêu cầu nhân viên thì chuyển tiếp; tin nhắn không hợp lệ trả `400`. Chỉ xác nhận đã tiếp nhận sau khi lưu ticket thành công.
+- **Retry/idempotency:** khóa `channel + messageId` chống xử lý lại; tái sử dụng ticket đang mở cùng cuộc hội thoại bằng ràng buộc unique có điều kiện. Retry thao tác chuyển nhân viên từ tác vụ đã lưu; lỗi storage trả lỗi tạm thời để nguồn gửi lại.
+- **Log:** `messageId`, `ticketId`, nhánh FAQ/chuyển người và trạng thái phân công. **Biến mẫu:** `DEMO_FAQ_URL=https://faq.example.invalid`, `DEMO_SUPPORT_QUEUE=support-demo`.
+
+```json
+{"input":{"channel":"chat-demo","conversationId":"conv-demo-01","messageId":"msg-demo-01","text":"Tôi muốn gặp nhân viên."},"output":{"status":"handoff_queued","ticketId":"ticket-demo-01"}}
+```
+
+## E. Báo cáo tuần nội dung và lead
+
+- **Trigger:** Schedule Trigger thứ Hai lúc 09:00 theo múi giờ mẫu. **Node:** Schedule → tính khoảng tuần trước `[đầu tuần, đầu tuần kế tiếp)` → truy vấn tổng hợp Postgres → định dạng báo cáo → lưu và ghi tác vụ gửi → email placeholder.
+- **Rẽ nhánh:** truy vấn thành công nhưng không có bản ghi thì xuất số 0; truy vấn lỗi thì thử lại, không xuất báo cáo thiếu dữ liệu. Đếm lead mới theo `created_at`, nháp duy nhất theo `ideaId` có bản nháp đầu tiên trong kỳ, và bài đã đăng theo `published_at`.
+- **Retry/idempotency:** lưu báo cáo và tác vụ gửi cùng transaction, khóa theo `tenantId + weekStart + recipientGroup`; khi chạy lại, gửi bản đã lưu nếu tác vụ còn chờ.
+- **Log:** kỳ báo cáo, `reportId`, trạng thái truy vấn và gửi. **Biến mẫu:** `DEMO_REPORT_TIMEZONE=Asia/Ho_Chi_Minh`, `DEMO_REPORT_GROUP=ops-demo`.
+
+```json
+{"input":{"weekStart":"2026-12-14","weekEndExclusive":"2026-12-21","timezone":"Asia/Ho_Chi_Minh"},"output":{"reportId":"report-demo-01","newLeads":0,"newDrafts":0,"publishedPosts":0,"status":"report_queued"}}
+```
+
+## Checklist dựng lại trong n8n
+
+- [ ] Import từng JSON qua **Import from File**; đối chiếu `typeVersion` với node có trong phiên bản n8n đích. Nếu node thiếu hoặc có cảnh báo nâng cấp, dựng lại node tương đương và kiểm tra điều kiện IF, thứ tự nhánh và mapping đầu ra.
+- [ ] Giữ workflow tắt khi chạy thủ công dữ liệu giả: thử lead mới/trùng/email không hợp lệ/không đồng ý; thử nháp chờ duyệt, từ chối, yêu cầu sửa và duyệt có thời điểm hợp lệ. Ba flow C–E dựng theo danh sách node trên.

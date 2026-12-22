@@ -1,0 +1,30 @@
+# Kiemtien2026 — Prototype automation n8n
+
+Hai workflow JSON dùng **Manual Trigger**, dữ liệu giả lập và node tích hợp mô phỏng bằng Code. Chúng không gọi mạng, không có credentials và mặc định ở trạng thái tắt. Ba flow còn lại là đặc tả dựng lại. Múi giờ mẫu: `Asia/Ho_Chi_Minh`; lưu thời gian tuyệt đối ở Postgres dưới dạng `timestamptz`.
+
+**Quy ước khi dựng thật:** Retry có giới hạn cho timeout, `429` và `5xx`, với backoff + jitter và tôn trọng `Retry-After`. Lỗi dữ liệu/quyền đi thẳng vào xử lý lỗi; lỗi hết lượt thử vào hàng chờ lỗi hoặc Error Workflow. Với thao tác gửi không rõ kết quả, đối soát theo mã yêu cầu trước khi gửi lại; dùng khóa idempotency phía nhà cung cấp nếu có. Log có cấu trúc: `flow`, `eventId`, `executionId`, `status`, `attempt`, `errorCode` và thời điểm; mỗi flow bổ sung mã đối tượng và kết quả rẽ nhánh. Không ghi payload, email, hội thoại hoặc token vào log.
+
+## A. Lead mới → CRM → thông báo → email chào
+
+- **Trigger:** Webhook `POST` từ form qua NestJS. **Node:** Webhook → Validate/Normalize → ghi Postgres/CRM placeholder bằng upsert → IF mới → Telegram hoặc email nội bộ placeholder → IF có đồng ý nhận email → email chào placeholder.
+- **Rẽ nhánh:** dữ liệu sai trả `400`; trùng dừng gửi, trả trạng thái `duplicate`; thiếu đồng ý thì chỉ gửi thông báo nội bộ. Trả `202` sau khi lead mới và tác vụ gửi được ghi bền vững.
+- **Retry/idempotency:** unique theo `(tenant_id, normalized_email)` và lưu khóa sự kiện form; ghi lead và tác vụ gửi trong một transaction. Retry riêng từng tác vụ theo `leadId + loại thông báo`; lỗi thông báo nội bộ không làm mất email chào đang chờ.
+- **Log:** `leadId`, nhánh `created/duplicate/invalid`, trạng thái từng tác vụ. **Biến mẫu:** `DEMO_CRM_URL=https://crm.example.invalid`, `DEMO_NOTIFY_CHANNEL=telegram`, `DEMO_WELCOME_TEMPLATE=welcome-vi-demo`.
+
+```json
+{"input":{"eventId":"form-demo-01","email":" Lan@EXAMPLE.INVALID ","emailConsent":true},"output":{"status":"created","leadId":"lead-demo-01","internalNotification":"simulated","welcomeEmail":"simulated"}}
+```
+
+## B. Ý tưởng → nháp tiếng Việt → duyệt → lịch đăng
+
+- **Trigger:** Webhook nhận ý tưởng; lần chạy riêng nhận quyết định duyệt từ NestJS. **Node:** Webhook ý tưởng → Validate → tạo nháp tiếng Việt (placeholder) → lưu bản nháp `pending_approval` → thông báo người duyệt → dừng. Webhook quyết định → kiểm tra vai trò và phiên bản → Switch quyết định → ghi lịch → trả kết quả.
+- **Rẽ nhánh:** chưa duyệt thì chờ; yêu cầu chỉnh sửa tạo phiên bản mới và quay lại chờ; từ chối đóng nháp; chỉ lịch hợp lệ của đúng phiên bản đã duyệt mới được ghi. File mẫu dùng quyết định giả lập chỉnh ngay trong workflow, mặc định `pending`; không có webhook duyệt hay thao tác lưu thật.
+- **Retry/idempotency:** retry tác vụ tạo nháp và ghi lịch độc lập; lưu nháp theo `ideaId + version`, quyết định theo `decisionId`; ghi trạng thái duyệt và upsert lịch theo `ideaId + version + platform` trong một transaction. Lỗi lịch giữ bản nháp để đối soát.
+- **Log:** `ideaId`, `version`, quyết định, `scheduleId`. **Biến mẫu:** `DEMO_DRAFT_LANG=vi`, `DEMO_REVIEW_QUEUE=review-demo`, `DEMO_TIMEZONE=Asia/Ho_Chi_Minh`.
+
+```json
+{"input":{"ideaId":"idea-demo-01","idea":"Cách ghi lại ý tưởng trong tuần","platform":"tiktok","approval":"pending","scheduledAt":"2026-12-24T10:00:00+07:00"},"output":{"status":"pending_approval","ideaId":"idea-demo-01","version":1,"draft":"Ghi nhanh một ý tưởng mỗi ngày, rồi chọn một ý để phát triển vào cuối tuần."}}
+```
+
+## C. Nhắc lịch đăng TikTok/Facebook
+

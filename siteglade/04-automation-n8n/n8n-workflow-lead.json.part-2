@@ -1,0 +1,92 @@
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Form giả lập": {
+      "main": [
+        [
+          {
+            "node": "Chuẩn hóa và kiểm tra trùng",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chuẩn hóa và kiểm tra trùng": {
+      "main": [
+        [
+          {
+            "node": "Lead hợp lệ và mới?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead hợp lệ và mới?": {
+      "main": [
+        [
+          {
+            "node": "Lưu CRM giả lập",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kết thúc với trạng thái kiểm tra",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lưu CRM giả lập": {
+      "main": [
+        [
+          {
+            "node": "Thông báo nội bộ giả lập",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Thông báo nội bộ giả lập": {
+      "main": [
+        [
+          {
+            "node": "Đồng ý nhận email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Đồng ý nhận email?": {
+      "main": [
+        [
+          {
+            "node": "Email chào giả lập",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Bỏ qua email chào",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
