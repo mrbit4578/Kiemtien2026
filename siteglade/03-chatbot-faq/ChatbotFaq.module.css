@@ -1,0 +1,78 @@
+.widget {
+  position: fixed;
+  inset-inline-end: 1rem;
+  inset-block-end: 1rem;
+  z-index: 1000;
+  display: grid;
+  justify-items: end;
+  gap: .75rem;
+  color: #172539;
+  font: 1rem/1.45 system-ui, sans-serif;
+}
+
+.panel {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: .75rem;
+  width: min(25rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 5.5rem);
+  max-height: calc(100dvh - 5.5rem);
+  overflow: auto;
+  padding: 1rem;
+  background: #fff;
+  border: 1px solid #c9d6e2;
+  border-radius: 1rem;
+  box-shadow: 0 12px 35px #17253926;
+}
+
+.header, .form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+
+.header h2 { margin: 0; font-size: 1.05rem; }
+
+.log {
+  min-height: 5rem;
+  height: 13rem;
+  overflow: auto;
+  padding: .5rem;
+  background: #f3f6fa;
+  border-radius: .65rem;
+}
+
+.bot, .user {
+  margin: .25rem 0 .5rem;
+  padding: .5rem .65rem;
+  border-radius: .65rem;
+  overflow-wrap: anywhere;
+}
+
+.bot { background: #fff; }
+.user { margin-inline-start: 1rem; background: #dceaff; }
+.suggestions { display: flex; flex-wrap: wrap; gap: .35rem; }
+
+.widget button, .form input {
+  padding: .45rem .65rem;
+  border: 1px solid #869dbc;
+  border-radius: .5rem;
+  color: inherit;
+  background: #fff;
+  font: inherit;
+}
+
+.widget button { cursor: pointer; }
+.widget button:disabled { opacity: .6; cursor: default; }
+.widget :focus-visible { outline: 2px solid #135eb4; outline-offset: 2px; }
+.suggestions button { font-size: .85rem; }
+.form input { flex: 1; min-width: 0; }
+.handoff { align-self: flex-start; }
+
+.widget .launcher, .form button {
+  background: #174b85;
+  border-color: #174b85;
+  color: #fff;
+}
