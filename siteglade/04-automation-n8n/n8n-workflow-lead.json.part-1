@@ -1,0 +1,155 @@
+{
+  "name": "Kiemtien2026 — Lead DEMO",
+  "nodes": [
+    {
+      "name": "Chạy thử thủ công",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        0
+      ],
+      "id": "cec47add-0f66-41f7-bb5f-e24b24954a62"
+    },
+    {
+      "name": "Form giả lập",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return [{ json: {\n  eventId: 'form-demo-01', email: ' Lan@EXAMPLE.INVALID ', emailConsent: true,\n  existingEmails: ['existing@example.invalid'],\n} }];"
+      },
+      "position": [
+        240,
+        0
+      ],
+      "id": "3b4b7e2e-2b3c-4805-ab36-1c54d79efabb"
+    },
+    {
+      "name": "Chuẩn hóa và kiểm tra trùng",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const { eventId, email, emailConsent, existingEmails } = $input.first().json;\nconst normalized = typeof email === 'string' ? email.trim().toLowerCase() : '';\nconst valid = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalized);\nconst isNew = valid && !existingEmails.includes(normalized);\nreturn [{ json: {\n  eventId, emailConsent: emailConsent === true, isNew,\n  status: !valid ? 'invalid' : isNew ? 'created' : 'duplicate',\n} }];"
+      },
+      "position": [
+        480,
+        0
+      ],
+      "id": "a059b2a5-3cf2-4960-b947-4a6d3ac2fd2c"
+    },
+    {
+      "name": "Lead hợp lệ và mới?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.isNew }}",
+              "operation": "equal",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "position": [
+        720,
+        0
+      ],
+      "id": "b211eac8-dcc2-4ede-94ea-9e38f77c9c17"
+    },
+    {
+      "name": "Lưu CRM giả lập",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return [{ json: { ...$input.first().json, leadId: 'lead-demo-01' } }];"
+      },
+      "position": [
+        960,
+        -100
+      ],
+      "id": "35ea561c-61cd-4a27-80ab-58edd55484c4"
+    },
+    {
+      "name": "Thông báo nội bộ giả lập",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return [{ json: { ...$input.first().json, internalNotification: 'simulated' } }];"
+      },
+      "position": [
+        1200,
+        -100
+      ],
+      "id": "15a23088-1b8f-4012-b644-b99497ce561a"
+    },
+    {
+      "name": "Đồng ý nhận email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.emailConsent }}",
+              "operation": "equal",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "position": [
+        1440,
+        0
+      ],
+      "id": "4797d4d4-0f74-44dc-ad9a-eae44e0b6f33"
+    },
+    {
+      "name": "Email chào giả lập",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const { isNew, emailConsent, ...result } = $input.first().json;\nreturn [{ json: { ...result, welcomeEmail: 'simulated' } }];"
+      },
+      "position": [
+        1680,
+        -210
+      ],
+      "id": "3a5f170d-43ea-4a23-9977-41da9a0118dd"
+    },
+    {
+      "name": "Bỏ qua email chào",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const { isNew, emailConsent, ...result } = $input.first().json;\nreturn [{ json: { ...result, welcomeEmail: 'skipped' } }];"
+      },
+      "position": [
+        1680,
+        30
+      ],
+      "id": "78f3d7c7-abde-46ef-9f79-4b1e050659c4"
+    },
+    {
+      "name": "Kết thúc với trạng thái kiểm tra",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const { isNew, emailConsent, ...result } = $input.first().json;\nreturn [{ json: result }];"
+      },
+      "position": [
+        960,
+        180
+      ],
+      "id": "d89c70c3-fc5a-4650-83b8-c2765f1d6b63"
+    }
+  ],
+  "connections": {
+    "Chạy thử thủ công": {
+      "main": [
+        [
+          {
+            "node": "Form giả lập",
+            "type": "main",
