@@ -50,7 +50,7 @@ export function Navbar() {
           <div>
             <div className="flex items-center gap-2">
               <span className="font-extrabold text-lg tracking-tight bg-gradient-to-r from-white via-slate-100 to-slate-400 bg-clip-text text-transparent">
-                OpenRemoteHub
+                Kiemtien2026 / OpenRemoteHub
               </span>
               <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-brand-emerald/15 text-brand-emerald border border-brand-emerald/30">
                 PRO

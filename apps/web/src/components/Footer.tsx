@@ -8,7 +8,7 @@ export function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
           <div className="col-span-1 md:col-span-2">
             <div className="flex items-center gap-2 mb-3">
-              <span className="font-bold text-white text-base">OpenRemoteHub</span>
+              <span className="font-bold text-white text-base">Kiemtien2026 / OpenRemoteHub</span>
               <span className="text-[10px] bg-brand-emerald/20 text-brand-emerald px-1.5 py-0.5 rounded font-mono">
                 AGPLv3 · Open Source
               </span>
@@ -48,7 +48,7 @@ export function Footer() {
         </div>
 
         <div className="pt-6 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
-          <p>© {new Date().getFullYear()} OpenRemoteHub — Đồng hành cùng Freelancers & Creators Việt Nam & Quốc tế.</p>
+          <p>© {new Date().getFullYear()} Kiemtien2026 / OpenRemoteHub — Đồng hành cùng Freelancers & Creators Việt Nam & Quốc tế.</p>
           <div className="flex items-center gap-4">
             <Link href="/privacy" className="hover:text-white transition-colors">Chính sách bảo mật</Link>
             <span className="w-1 h-1 rounded-full bg-slate-600"></span>

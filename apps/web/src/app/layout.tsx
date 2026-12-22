@@ -5,7 +5,7 @@ import { Footer } from '../components/Footer'
 import { SessionProvider } from '../context/SessionContext'
 
 export const metadata: Metadata = {
-  title: 'OpenRemoteHub — Nền Tảng Kiếm Tiền Online Minh Bạch & AI Orchestration',
+  title: 'Kiemtien2026 / OpenRemoteHub — Nền Tảng Kiếm Tiền Online Minh Bạch & AI Orchestration',
   description:
     'Quản lý công việc online, tích hợp tư duy RAG tốc độ cao, AI Copilot tự chủ (ReAct Agent) và Biểu đồ tri thức trực quan kế thừa từ WeKnora.',
   icons: {

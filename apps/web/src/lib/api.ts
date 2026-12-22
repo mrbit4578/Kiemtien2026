@@ -87,8 +87,9 @@ async function request<T>(
     // và không redirect vòng lặp.
     if (typeof window !== 'undefined') {
       const path = window.location.pathname
-      const onAuthPage = path.startsWith('/login') || path.startsWith('/register')
-      if (!onAuthPage) {
+      const publicPaths = ['/', '/terms', '/privacy', '/bang-gia', '/faq', '/huong-dan', '/login', '/register']
+      const onPublicPage = publicPaths.includes(path) || path.startsWith('/login') || path.startsWith('/register')
+      if (!onPublicPage) {
         window.location.href = '/login'
       }
     }
