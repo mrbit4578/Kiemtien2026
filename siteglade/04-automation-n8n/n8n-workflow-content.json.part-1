@@ -1,0 +1,120 @@
+{
+  "name": "Kiemtien2026 — Nội dung DEMO",
+  "nodes": [
+    {
+      "name": "Chạy thử thủ công",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        0
+      ],
+      "id": "3a62bf6f-51e8-41fb-a905-48b9cc1ad007"
+    },
+    {
+      "name": "Ý tưởng và quyết định giả lập",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return [{ json: {\n  ideaId: 'idea-demo-01', idea: 'Cách ghi lại ý tưởng trong tuần',\n  platform: 'tiktok', approval: 'pending', scheduledAt: '2026-12-24T10:00:00+07:00',\n} }];"
+      },
+      "position": [
+        240,
+        0
+      ],
+      "id": "1629ee23-130d-45ab-9dc3-e4f496fd4fd8"
+    },
+    {
+      "name": "Tạo nháp tiếng Việt giả lập",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nif (typeof input.idea !== 'string' || !input.idea.trim()) throw new Error('Thiếu ý tưởng');\nconst draft = input.idea === 'Cách ghi lại ý tưởng trong tuần'\n  ? 'Ghi nhanh một ý tưởng mỗi ngày, rồi chọn một ý để phát triển vào cuối tuần.'\n  : `Bản nháp: ${input.idea.trim()}. Hãy bổ sung một ví dụ và một bước thực hành.`;\nreturn [{ json: { ...input, version: 1, draft } }];"
+      },
+      "position": [
+        480,
+        0
+      ],
+      "id": "159f56e5-52e7-4ed2-96fa-4ded298aaa9f"
+    },
+    {
+      "name": "Chờ duyệt hoặc đọc quyết định giả lập",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const { ideaId, version, draft, approval, platform, scheduledAt } = $input.first().json;\nconst statuses = {\n  pending: 'pending_approval', rejected: 'rejected', changes_requested: 'changes_requested',\n  approved: 'invalid_schedule',\n};\nconst scheduleValid = ['tiktok', 'facebook'].includes(platform)\n  && typeof scheduledAt === 'string'\n  && /(?:Z|[+-]\\d{2}:\\d{2})$/.test(scheduledAt)\n  && Number.isFinite(Date.parse(scheduledAt));\nif (!Object.hasOwn(statuses, approval)) throw new Error('Quyết định duyệt không hợp lệ');\nreturn [{ json: {\n  ideaId, version, draft, platform, scheduledAt,\n  canSchedule: approval === 'approved' && scheduleValid, status: statuses[approval],\n} }];"
+      },
+      "position": [
+        720,
+        0
+      ],
+      "id": "88459b8a-3aff-4a3c-9731-1120cd97ed31"
+    },
+    {
+      "name": "Đã duyệt và lịch hợp lệ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.canSchedule }}",
+              "operation": "equal",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "position": [
+        960,
+        0
+      ],
+      "id": "5586492e-13fd-435c-92d6-5560d98eff4e"
+    },
+    {
+      "name": "Ghi lịch giả lập",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const { ideaId, version, draft, platform, scheduledAt } = $input.first().json;\nreturn [{ json: {\n  status: 'scheduled_simulated', scheduleId: `${ideaId}:${version}:${platform}`,\n  ideaId, version, draft, platform, scheduledAt,\n} }];"
+      },
+      "position": [
+        1200,
+        -100
+      ],
+      "id": "6b70a58d-b1aa-409e-886d-b16b78f85a6f"
+    },
+    {
+      "name": "Kết thúc với trạng thái duyệt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const { status, ideaId, version, draft } = $input.first().json;\nreturn [{ json: { status, ideaId, version, draft } }];"
+      },
+      "position": [
+        1200,
+        140
+      ],
+      "id": "4884d103-7f6d-4691-8719-516670730302"
+    }
+  ],
+  "connections": {
+    "Chạy thử thủ công": {
+      "main": [
+        [
+          {
+            "node": "Ý tưởng và quyết định giả lập",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ý tưởng và quyết định giả lập": {
+      "main": [
+        [
+          {
+            "node": "Tạo nháp tiếng Việt giả lập",
+            "type": "main",
+            "index": 0
