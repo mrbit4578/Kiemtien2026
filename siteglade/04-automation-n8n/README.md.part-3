@@ -1,0 +1,6 @@
+- [ ] **NestJS:** nhận form/chat, kiểm tra DTO, xác thực người duyệt và chuyển tiếp sự kiện đã xác thực sang n8n qua tuyến nội bộ. Trả trạng thái nhận sự kiện sau khi lưu bền vững; dùng ID ổn định để chạy lại.
+- [ ] **Postgres:** lưu lead, nháp/phiên bản, duyệt, lịch, ticket, báo cáo và bảng outbox cho tác vụ gửi. Tạo unique index theo khóa từng flow, ghi dữ liệu và outbox trong cùng transaction; dùng truy vấn tham số hóa và tài khoản ít quyền.
+- [ ] **Redis:** giới hạn tần suất theo nguồn/IP phù hợp, lưu bộ đếm với TTL và dùng queue/lease nếu cần. Postgres giữ trạng thái và khóa chống trùng bền vững để phục hồi khi Redis mất dữ liệu.
+- [ ] **Webhook:** HTTPS, xác thực dịch vụ, giới hạn truy cập tuyến n8n; nếu nguồn hỗ trợ chữ ký, dùng cơ chế chuẩn của nhà cung cấp, kiểm tra timestamp và chống phát lại bằng ID/nonce. Đặt giới hạn kích cỡ, schema, rate limit, honeypot hoặc CAPTCHA ở form công khai; thử các nhánh `400`, `401/403` và `429` trên staging.
+- [ ] **Quyền riêng tư:** thu tối thiểu dữ liệu, lưu đồng ý và thời điểm, giới hạn quyền xem lead/ticket, định thời hạn lưu/xóa, giảm dữ liệu gửi qua Telegram/email và cấu hình n8n giảm lưu payload execution. Biến `DEMO_*` chỉ là cấu hình mẫu; quản lý credentials riêng trong n8n đích.
+- [ ] Kiểm tra replay, hai lần chạy đồng thời, outage Redis/DB, timeout lúc gửi và múi giờ ở ranh giới tuần bằng dữ liệu giả.
