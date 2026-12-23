@@ -170,3 +170,28 @@ describe('MetaConnector.exchangeCode gửi code_verifier (PKCE)', () => {
     delete process.env.META_APP_SECRET
   })
 })
+
+describe('oauthCallbackUrl — TikTok redirect riêng, không đổi API_URL chung', () => {
+  it('tiktok mặc định api.mrbit-kiemtien.com kể cả khi API_URL là onrender.com', async () => {
+    process.env.API_URL = 'https://kiemtien2026-api-docker-l97m.onrender.com'
+    delete process.env.TIKTOK_REDIRECT_URI
+    const { oauthCallbackUrl } = await import('./env')
+    assert.equal(
+      oauthCallbackUrl('tiktok'),
+      'https://api.mrbit-kiemtien.com/auth/tiktok/callback',
+    )
+    // Provider khác vẫn theo API_URL chung
+    assert.equal(
+      oauthCallbackUrl('google'),
+      'https://kiemtien2026-api-docker-l97m.onrender.com/auth/google/callback',
+    )
+    delete process.env.API_URL
+  })
+
+  it('TIKTOK_REDIRECT_URI ghi đè được và cắt trailing slash', async () => {
+    process.env.TIKTOK_REDIRECT_URI = 'https://api.example.com/auth/tiktok/callback/'
+    const { oauthCallbackUrl } = await import('./env')
+    assert.equal(oauthCallbackUrl('tiktok'), 'https://api.example.com/auth/tiktok/callback')
+    delete process.env.TIKTOK_REDIRECT_URI
+  })
+})

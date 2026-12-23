@@ -43,6 +43,8 @@ services:
       # (auth.service.ts: callbackUrl). BẮT BUỘC phải đúng domain Render của service.
       - key: API_URL
         value: https://kiemtien2026-api-docker-l97m.onrender.com # URL cong khai cua backend dang chay (Docker service)
+      - key: TIKTOK_REDIRECT_URI
+        value: https://api.mrbit-kiemtien.com/auth/tiktok/callback # rieng TikTok: cung second-level domain voi www.mrbit-kiemtien.com (reviewer yeu cau), khong doi API_URL chung
       - key: FREEMODEL_API_KEY
         sync: false # key FreeModel hệ thống (gói Free) — nhập tay trên Render, KHÔNG ghi vào repo; workspace tự kết nối key riêng ở AI Pro thì ưu tiên key riêng
 
@@ -81,6 +83,8 @@ services:
       # deploy đầu — kiểm tra lại và sửa nếu khác).
       - key: API_URL
         value: https://kiemtien2026-api-docker-l97m.onrender.com
+      - key: TIKTOK_REDIRECT_URI
+        value: https://api.mrbit-kiemtien.com/auth/tiktok/callback # rieng TikTok: cung second-level domain voi www.mrbit-kiemtien.com (reviewer yeu cau), khong doi API_URL chung
       # ── OAuth Vault (Trạm Kết Nối & Kết Bảo Mật) ──
       # Thiếu cặp biến của provider nào thì nút "Kết Nối An Toàn" của provider
       # đó trả 503 "OAuth chưa được cấu hình..." (packages/connectors/src/env.ts

@@ -40,8 +40,21 @@ export function requiredEnv(provider: string, name: string): string {
  * vô tình có dấu `/` ở cuối. Dùng chung cho cả phía auth.service
  * (lúc start OAuth) và connector (lúc validate redirect_uri ở callback) —
  * hai nơi PHẢI sinh ra đúng cùng một chuỗi, nếu không validate sẽ fail.
+ *
+ * TikTok bắt buộc Redirect URI cùng second-level domain với Website URL
+ * chính thức (www.mrbit-kiemtien.com) — domain onrender.com của API_URL
+ * chung bị reviewer từ chối. Vì vậy riêng TikTok dùng TIKTOK_REDIRECT_URI
+ * (mặc định api.mrbit-kiemtien.com, đã verify HTTPS trên Render), không đổi
+ * API_URL chung nên OAuth của provider khác không bị ảnh hưởng.
  */
+export const DEFAULT_TIKTOK_REDIRECT_URI =
+  'https://api.mrbit-kiemtien.com/auth/tiktok/callback'
+
 export function oauthCallbackUrl(provider: string): string {
+  if (provider === 'tiktok') {
+    const override = process.env.TIKTOK_REDIRECT_URI?.trim()
+    return (override || DEFAULT_TIKTOK_REDIRECT_URI).replace(/\/+$/, '')
+  }
   const apiUrl = requiredEnv('oauth', 'API_URL').replace(/\/+$/, '')
   return `${apiUrl}/auth/${provider}/callback`
 }
