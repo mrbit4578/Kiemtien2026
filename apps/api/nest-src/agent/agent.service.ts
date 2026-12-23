@@ -346,10 +346,13 @@ export class AgentService {
         workspaceId,
       })
 
-      await this.prisma.aiConnection.update({
-        where: { id: connId },
-        data: { lastUsedAt: new Date() },
-      })
+      // Key hệ thống từ env (connId 'env:*') không có bản ghi DB → bỏ qua
+      if (!connId.startsWith('env:')) {
+        await this.prisma.aiConnection.update({
+          where: { id: connId },
+          data: { lastUsedAt: new Date() },
+        })
+      }
       await this.audit.log({
         workspaceId,
         actorId: workspaceId,

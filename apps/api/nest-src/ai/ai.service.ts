@@ -10,7 +10,14 @@ import { encrypt, decrypt } from '@orh/crypto'
 import { PrismaService } from '../prisma/prisma.service'
 import { AuditLogService } from '../audit/audit.service'
 import { fetchTimeout } from '../common/safe-fetch'
-import { getProviderMeta, publicProviderMeta, type AiProviderMeta, type AiProviderId } from './ai.providers'
+import {
+  getProviderMeta,
+  publicProviderMeta,
+  FREEMODEL_BASE_URL,
+  FREEMODEL_FREE_MODELS,
+  type AiProviderMeta,
+  type AiProviderId,
+} from './ai.providers'
 import {
   EMBEDDING_DIMS,
   makeProvenance,
@@ -20,6 +27,10 @@ import type { ConnectAiDto, ChatDto, ChatMessageDto } from './dto'
 
 const VALIDATE_TIMEOUT_MS = 10_000
 const CHAT_TIMEOUT_MS = 90_000
+/** Timeout TỔNG cho 1 request chat gồm mọi lần fallback — chống treo chuỗi provider. */
+const CHAT_TOTAL_TIMEOUT_MS = 150_000
+/** Tối đa số provider dự phòng thử sau provider chính (chống vòng lặp/đốt quota). */
+const MAX_FALLBACK_ATTEMPTS = 3
 
 /** Model embedding cho từng provider — đồng bộ với EMBEDDING_MODEL_BY_PROVIDER. */
 const OPENAI_EMBED_MODEL = 'text-embedding-3-small'
@@ -44,7 +55,37 @@ export const FALLBACK_PRIORITY: AiProviderId[] = [
   'xai',
   'groq',
   'moonshot',
+  'freemodel',
 ]
+
+/** connId giả cho key hệ thống FreeModel đọc từ env — không có bản ghi DB. */
+const FREEMODEL_ENV_CONN_ID = 'env:freemodel'
+
+/**
+ * Key FreeModel của hệ thống (backend env FREEMODEL_API_KEY) — chỉ dùng khi
+ * workspace chưa tự kết nối key FreeModel riêng. KHÔNG log giá trị này.
+ */
+function freemodelEnvKey(): string | null {
+  const key = process.env.FREEMODEL_API_KEY?.trim()
+  return key ? key : null
+}
+
+/**
+ * Allowlist cứng ở upstream cuối cho FreeModel: baseUrl phải đúng hằng số và
+ * model phải thuộc 4 model free — model lạ bị chặn TRƯỚC khi gọi mạng, kể cả
+ * khi caller nội bộ truyền thẳng (không chỉ dựa DTO/UI).
+ */
+function assertFreemodelUpstream(meta: AiProviderMeta, model?: string): void {
+  if (meta.id !== 'freemodel') return
+  if (meta.baseUrl !== FREEMODEL_BASE_URL) {
+    throw new BadRequestException('Cấu hình FreeModel không hợp lệ.')
+  }
+  if (model !== undefined && !(FREEMODEL_FREE_MODELS as readonly string[]).includes(model)) {
+    throw new BadRequestException(
+      `Model ${model} không thuộc gói Free của FreeModel. Chỉ dùng: ${FREEMODEL_FREE_MODELS.join(', ')}.`,
+    )
+  }
+}
 
 export interface EmbeddingKeyInfo {
   meta: AiProviderMeta
@@ -132,6 +173,7 @@ export class AiService {
   }
 
   private async validateOpenAiCompatible(meta: AiProviderMeta, apiKey: string): Promise<boolean> {
+    assertFreemodelUpstream(meta)
     const res = await fetchTimeout(`${meta.baseUrl}/models`, {
       headers: { Authorization: `Bearer ${apiKey}` },
     }, VALIDATE_TIMEOUT_MS)
@@ -282,13 +324,32 @@ export class AiService {
       where: { workspaceId },
       orderBy: { provider: 'asc' },
     })
-    return conns.map((c) => ({
+    const list: Array<{
+      provider: string
+      status: string
+      keyHint: string
+      validatedAt: Date | null
+      lastUsedAt: Date | null
+    }> = conns.map((c) => ({
       provider: c.provider,
       status: c.status,
       keyHint: c.keyHint,
       validatedAt: c.validatedAt,
       lastUsedAt: c.lastUsedAt,
     }))
+    // Workspace chưa tự kết nối FreeModel nhưng backend có key hệ thống
+    // (FREEMODEL_API_KEY) → báo đã kết nối để UI chọn được provider/model.
+    // Chỉ hiện keyHint 'env', tuyệt đối không lộ giá trị key.
+    if (freemodelEnvKey() && !list.some((c) => c.provider === 'freemodel')) {
+      list.push({
+        provider: 'freemodel',
+        status: 'active',
+        keyHint: 'env',
+        validatedAt: null,
+        lastUsedAt: null,
+      })
+    }
+    return list
   }
 
   /** DELETE /ai/connections/:provider */
@@ -334,6 +395,11 @@ export class AiService {
       where: { workspaceId_provider: { workspaceId, provider: meta.id } },
     })
     if (!conn || conn.status !== 'active') {
+      // FreeModel: CHỈ khi workspace CHƯA có key riêng mới dùng key hệ thống
+      // env. Key riêng invalid/disabled → báo lỗi để user kết nối lại, KHÔNG
+      // âm thầm chuyển sang key hệ thống (che lỗi + đốt quota chung).
+      const envKey = !conn && meta.id === 'freemodel' ? freemodelEnvKey() : null
+      if (envKey) return { meta, apiKey: envKey, connId: FREEMODEL_ENV_CONN_ID }
       throw new BadRequestException(
         `Chưa kết nối ${meta.name} hoặc key đã bị vô hiệu. Hãy kết nối lại ở Cài đặt → AI Pro.`,
       )
@@ -376,18 +442,20 @@ export class AiService {
     messages: ChatMessageDto[],
     maxTokens: number,
     ip?: string,
+    timeoutMs: number = CHAT_TIMEOUT_MS,
   ) {
+    assertFreemodelUpstream(meta, model)
     let result: { content: string; usage?: Record<string, unknown> }
     try {
       switch (meta.kind) {
         case 'gemini':
-          result = await this.chatGemini(meta, apiKey, model, messages, maxTokens, connId)
+          result = await this.chatGemini(meta, apiKey, model, messages, maxTokens, connId, timeoutMs)
           break
         case 'anthropic':
-          result = await this.chatAnthropic(meta, apiKey, model, messages, maxTokens, connId)
+          result = await this.chatAnthropic(meta, apiKey, model, messages, maxTokens, connId, timeoutMs)
           break
         default:
-          result = await this.chatOpenAiCompatible(meta, apiKey, model, messages, maxTokens, connId)
+          result = await this.chatOpenAiCompatible(meta, apiKey, model, messages, maxTokens, connId, timeoutMs)
       }
     } catch (err) {
       if (err instanceof HttpException) throw err
@@ -397,10 +465,13 @@ export class AiService {
       )
     }
 
-    await this.prisma.aiConnection.update({
-      where: { id: connId },
-      data: { lastUsedAt: new Date() },
-    })
+    // Key hệ thống từ env không có bản ghi DB → bỏ qua cập nhật lastUsedAt
+    if (connId !== FREEMODEL_ENV_CONN_ID) {
+      await this.prisma.aiConnection.update({
+        where: { id: connId },
+        data: { lastUsedAt: new Date() },
+      })
+    }
     await this.audit.log({
       workspaceId,
       actorId: workspaceId,
@@ -437,28 +508,36 @@ export class AiService {
     const conn = await this.prisma.aiConnection.findUnique({
       where: { workspaceId_provider: { workspaceId, provider: meta.id } },
     })
-    if (!conn || conn.status !== 'active') {
+    // FreeModel: CHỈ khi chưa có key riêng mới dùng env; key riêng
+    // invalid/disabled/decrypt lỗi KHÔNG fallback env (xem getChatKey).
+    const envKey = !conn && meta.id === 'freemodel' ? freemodelEnvKey() : null
+    if ((!conn || conn.status !== 'active') && !envKey) {
       throw new BadRequestException(
         `Chưa kết nối ${meta.name} hoặc key đã bị vô hiệu. Hãy kết nối lại ở Cài đặt → AI Pro.`,
       )
     }
 
     const model = dto.model?.trim() || meta.defaultModel
+    // Model lạ của FreeModel: chặn ngay (400, không fallback, không gọi mạng)
+    assertFreemodelUpstream(meta, model)
     const maxTokens = dto.maxTokens ?? 1024
+    const deadline = Date.now() + CHAT_TOTAL_TIMEOUT_MS
+    const remainingMs = () => Math.max(0, deadline - Date.now())
 
     // Thử provider chính trước
     let primaryError: unknown = null
     try {
-      const apiKey = this.decryptConnKey(conn.keyCipher)
+      const apiKey = envKey ?? this.decryptConnKey(conn!.keyCipher)
       return await this.runSingleProviderChat(
         workspaceId,
         meta,
         apiKey,
-        conn.id,
+        envKey ? FREEMODEL_ENV_CONN_ID : conn!.id,
         model,
         dto.messages,
         maxTokens,
         ip,
+        Math.min(CHAT_TIMEOUT_MS, remainingMs()),
       )
     } catch (err) {
       primaryError = err
@@ -477,9 +556,12 @@ export class AiService {
         (rank.get(a.provider as AiProviderId) ?? 99) - (rank.get(b.provider as AiProviderId) ?? 99),
     )
 
+    let fallbackAttempts = 0
     for (const fbConn of others) {
+      if (fallbackAttempts >= MAX_FALLBACK_ATTEMPTS || remainingMs() <= 0) break
       const fbMeta = getProviderMeta(fbConn.provider)
       if (!fbMeta || fbMeta.kind === 'tinyfish' || fbMeta.kind === 'pollinations') continue
+      fallbackAttempts++
       try {
         const fbKey = this.decryptConnKey(fbConn.keyCipher)
         // Model của provider chính có thể không tồn tại ở provider dự phòng
@@ -493,6 +575,7 @@ export class AiService {
           dto.messages,
           maxTokens,
           ip,
+          Math.min(CHAT_TIMEOUT_MS, remainingMs()),
         )
         return {
           ...fbResult,
@@ -503,7 +586,50 @@ export class AiService {
           },
         }
       } catch {
-        // Thử provider tiếp theo
+        // Thử provider tiếp theo (trong giới hạn attempts/deadline ở trên)
+      }
+    }
+
+    // Dự phòng cuối: FreeModel bằng key hệ thống ở backend env (nếu có
+    // và provider chính không phải FreeModel, workspace chưa tự kết nối)
+    const fbEnvKey = meta.id !== 'freemodel' ? freemodelEnvKey() : null
+    const fbMeta = getProviderMeta('freemodel')
+    // Chỉ dùng env khi workspace CHƯA từng kết nối FreeModel; có key riêng
+    // (kể cả invalid/disabled) thì không âm thầm dùng key hệ thống.
+    const ownFreemodelConn = fbEnvKey
+      ? await this.prisma.aiConnection.findUnique({
+          where: { workspaceId_provider: { workspaceId, provider: 'freemodel' } },
+        })
+      : null
+    if (
+      fbEnvKey &&
+      fbMeta &&
+      !ownFreemodelConn &&
+      fallbackAttempts < MAX_FALLBACK_ATTEMPTS &&
+      remainingMs() > 0
+    ) {
+      try {
+        const fbResult = await this.runSingleProviderChat(
+          workspaceId,
+          fbMeta,
+          fbEnvKey,
+          FREEMODEL_ENV_CONN_ID,
+          fbMeta.defaultModel,
+          dto.messages,
+          maxTokens,
+          ip,
+          Math.min(CHAT_TIMEOUT_MS, remainingMs()),
+        )
+        return {
+          ...fbResult,
+          fallback: {
+            from: meta.id,
+            to: fbMeta.id,
+            reason: this.fallbackReason(primaryError),
+          },
+        }
+      } catch {
+        // Ném lỗi gốc bên dưới
       }
     }
 
@@ -513,7 +639,9 @@ export class AiService {
 
   /** Thay key bằng [redacted] trong mọi message lỗi trước khi trả về client. */
   private sanitizeError(message: string, apiKey: string): string {
-    return safeBodyText(message.split(apiKey).join('[redacted]'))
+    return safeBodyText(
+      message.split(apiKey).join('[redacted]').replace(/fm_[A-Za-z0-9_-]{8,}/g, '[redacted]'),
+    )
   }
 
   // ─── Embeddings (dùng cho RAG) ────────────────────────────────────────────
@@ -734,9 +862,11 @@ export class AiService {
   ): HttpException {
     // Key bị thu hồi/sai → đánh dấu invalid cho ĐÚNG connection này để user biết cần kết nối lại
     if (res.status === 401 || res.status === 403) {
-      this.prisma.aiConnection
-        .update({ where: { id: connId }, data: { status: 'invalid' } })
-        .catch(() => {})
+      if (connId !== FREEMODEL_ENV_CONN_ID) {
+        this.prisma.aiConnection
+          .update({ where: { id: connId }, data: { status: 'invalid' } })
+          .catch(() => {})
+      }
       return new HttpException(
         `API key ${meta.name} đã bị từ chối (có thể đã bị thu hồi). Hãy kết nối lại key mới.`,
         HttpStatus.BAD_GATEWAY,
@@ -755,6 +885,7 @@ export class AiService {
     messages: ChatMessageDto[],
     maxTokens: number,
     connId: string,
+    timeoutMs: number = CHAT_TIMEOUT_MS,
   ) {
     const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n')
     const contents = messages
@@ -774,7 +905,7 @@ export class AiService {
           generationConfig: { maxOutputTokens: maxTokens },
         }),
       },
-      CHAT_TIMEOUT_MS,
+      timeoutMs,
     )
     const text = await res.text()
     if (!res.ok) throw this.providerError(meta, apiKey, res, text, connId)
@@ -800,11 +931,15 @@ export class AiService {
     messages: ChatMessageDto[],
     maxTokens: number,
     connId: string,
+    timeoutMs: number = CHAT_TIMEOUT_MS,
   ) {
     // Một số provider (VD: model free của APInex lúc quá tải) thỉnh thoảng trả 200
     // nhưng nội dung rỗng — glitch thoáng qua, thử lại vài lần trước khi báo lỗi
     // (trước đây gây cảm giác "lúc được lúc không" rồi nhảy sang provider dự phòng).
-    const maxAttempts = 3
+    assertFreemodelUpstream(meta, model)
+    // FreeModel gói Free 30 req/phút: không retry nội bộ (429/empty) để
+    // tránh đốt quota; fallback provider khác do chat() giới hạn attempts.
+    const maxAttempts = meta.id === 'freemodel' ? 1 : 3
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const res = await fetchTimeout(`${meta.baseUrl}/chat/completions`, {
         method: 'POST',
@@ -817,7 +952,7 @@ export class AiService {
           messages: messages.map((m) => ({ role: m.role, content: m.content })),
           max_tokens: maxTokens,
         }),
-      }, CHAT_TIMEOUT_MS)
+      }, timeoutMs)
       const text = await res.text()
       if (!res.ok) throw this.providerError(meta, apiKey, res, text, connId)
       const data = JSON.parse(text) as {
@@ -843,6 +978,7 @@ export class AiService {
     messages: ChatMessageDto[],
     maxTokens: number,
     connId: string,
+    timeoutMs: number = CHAT_TIMEOUT_MS,
   ) {
     const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n')
     const rest = messages
@@ -861,7 +997,7 @@ export class AiService {
         ...(system ? { system } : {}),
         messages: rest,
       }),
-    }, CHAT_TIMEOUT_MS)
+    }, timeoutMs)
     const text = await res.text()
     if (!res.ok) throw this.providerError(meta, apiKey, res, text, connId)
     const data = JSON.parse(text) as {
