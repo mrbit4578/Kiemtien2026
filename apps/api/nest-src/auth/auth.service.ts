@@ -15,7 +15,7 @@ import {
   validateOAuthState,
   validateRedirectUri,
 } from '@orh/auth'
-import { encrypt } from '@orh/crypto'
+import { encrypt, decrypt } from '@orh/crypto'
 import type { Provider } from '@orh/shared'
 import { CURRENT_POLICY_VERSION, isConsentRequired } from '@orh/policy'
 import { PrismaService } from '../prisma/prisma.service'
@@ -67,8 +67,12 @@ export class AuthService {
       redirectUri,
     })
 
-    // Lưu vào session (server-side, HttpOnly cookie)
     session.oauthPending = oauthState
+    await this.prisma.oAuthPending.upsert({
+      where: { stateHash: createHash('sha256').update(oauthState.value).digest('hex') },
+      create: { stateHash: createHash('sha256').update(oauthState.value).digest('hex'), workspaceId, provider: providerName, encryptedCodeVerifier: encrypt(codeVerifier), redirectUri, expiresAt: new Date(Date.now()+10*60*1000) },
+      update: { workspaceId, provider: providerName, encryptedCodeVerifier: encrypt(codeVerifier), redirectUri, expiresAt: new Date(Date.now()+10*60*1000) },
+    })
     // KHÔNG log codeVerifier hay state.value
 
     let url: string
@@ -108,8 +112,15 @@ export class AuthService {
   ) {
     const connector = getConnector(providerName)
 
-    const pending = session?.oauthPending
+    let pending = session?.oauthPending
+    if (!pending) {
+      const row = await this.prisma.oAuthPending.findUnique({ where: { stateHash: createHash('sha256').update(receivedState).digest('hex') } })
+      if (row && row.provider === providerName && row.expiresAt.getTime() > Date.now()) {
+        pending = { value: receivedState, workspaceId: row.workspaceId, provider: row.provider, codeVerifier: decrypt(row.encryptedCodeVerifier), redirectUri: row.redirectUri, expiresAt: row.expiresAt.getTime() }
+      }
+    }
     if (!pending) throw new BadRequestException('Không tìm thấy OAuth session.')
+    await this.prisma.oAuthPending.deleteMany({ where: { stateHash: createHash('sha256').update(receivedState).digest('hex') } })
     const workspaceId: string = pending.workspaceId
 
     const fail = async (err: unknown): Promise<never> => {
