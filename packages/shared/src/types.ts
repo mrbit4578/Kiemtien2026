@@ -76,11 +76,52 @@ export interface Connection {
   createdAt: Date
 }
 
+/** Privacy levels TikTok có thể trả trong creator_info.privacy_level_options. */
+export type TikTokPrivacyLevel =
+  | 'PUBLIC_TO_EVERYONE'
+  | 'MUTUAL_FOLLOW_FRIENDS'
+  | 'FOLLOWER_OF_CREATOR'
+  | 'SELF_ONLY'
+
+/**
+ * Lựa chọn Direct Post do chính creator chọn trên UI cho từng bài.
+ * Không có mặc định privacy/interaction/disclosure/music ở tầng connector:
+ * thiếu hoặc chưa xác nhận thì TikTok publish phải fail-closed.
+ */
+export interface TikTokPublishOptions {
+  privacyLevel: TikTokPrivacyLevel
+  allowComment: boolean
+  allowDuet: boolean
+  allowStitch: boolean
+  /** Commercial content disclosure toggle (mặc định tắt trên UI). */
+  commercialContent: boolean
+  /** Your Brand / promotional content — chỉ khi commercialContent=true. */
+  brandOrganic: boolean
+  /** Branded Content / paid partnership — không được dùng với SELF_ONLY. */
+  brandContent: boolean
+  /** Creator đã tick Music Usage Confirmation ngay trước nút đăng. */
+  musicUsageConfirmed: boolean
+}
+
+/** Kết quả chuẩn hóa từ POST /v2/post/publish/creator_info/query/. */
+export interface TikTokCreatorInfo {
+  creatorAvatarUrl?: string
+  creatorUsername?: string
+  creatorNickname?: string
+  privacyLevelOptions: TikTokPrivacyLevel[]
+  commentDisabled: boolean
+  duetDisabled: boolean
+  stitchDisabled: boolean
+  maxVideoPostDurationSec?: number
+}
+
 export interface PublishInput {
   connection: Connection
   caption: string
   mediaUrls: string[]
   scheduledAt?: Date
+  /** Bắt buộc khi connection.provider='tiktok' (Direct Post UX). */
+  tiktok?: TikTokPublishOptions
   /**
    * Loại media đã được probe trước (song song với mediaUrls).
    * Worker điền sau khi kiểm tra content-type của từng URL; connector dùng để

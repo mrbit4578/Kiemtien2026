@@ -1,6 +1,6 @@
 import type { SocialConnector } from './interface';
 import { requiredEnv, oauthCallbackUrl } from './env';
-import type { Connection, OAuthStartInput, OAuthCallbackInput, TokenSet, ProviderIdentity, PermissionManifest, Provider, PublishInput, PublishResult, MediaKind } from '@orh/shared'
+import type { Connection, OAuthStartInput, OAuthCallbackInput, TokenSet, ProviderIdentity, PermissionManifest, Provider, PublishInput, PublishResult, MediaKind, TikTokCreatorInfo, TikTokPrivacyLevel, TikTokPublishOptions } from '@orh/shared'
 import { buildOAuthUrl, validateRedirectUri } from '@orh/auth'
 import { decrypt } from '@orh/crypto'
 import { OrhError, detectMediaKind } from '@orh/shared'
@@ -46,7 +46,7 @@ export const TIKTOK_MANIFEST: PermissionManifest = {
       sensitivityLevel: 'sensitive',
     },
   ],
-  notes: 'Direct Post đã implement (init -> chunk PUT 10MB -> poll status). Product "Content Posting API" + Direct Post đã bật cho cả Production và Sandbox (2026-09-23); scope authorize gồm user.info.basic + video.publish. Token cấp trước thời điểm này phải Kết nối lại. App chưa audit → video bắt buộc SELF_ONLY (private); tài khoản public bị chặn ở bước init. Khi TikTok duyệt app xong: đặt env TIKTOK_PRIVACY_LEVEL=PUBLIC_TO_EVERYONE trên Render rồi redeploy — video sẽ đăng công khai ngay, không còn bước thủ công.',
+  notes: 'Direct Post: creator_info -> creator tự chọn privacy/interactions/disclosure + xác nhận nhạc -> init -> chunk PUT 10MB -> poll status. Privacy không có mặc định và không lấy từ env; chỉ nhận giá trị nằm trong privacy_level_options mới nhất của creator. App chưa audit có thể bị TikTok giới hạn SELF_ONLY/private account.',
 }
 
 const TIKTOK_AUTH_URL = 'https://www.tiktok.com/v2/auth/authorize'
@@ -68,24 +68,76 @@ const TIKTOK_CHUNK_SIZE = 10 * 1024 * 1024
 /** File <= 64MB: upload 1 chunk duy nhất (chunk_size = cả file). */
 const TIKTOK_SINGLE_SHOT_MAX = 64 * 1024 * 1024
 
-/** Mức riêng tư hợp lệ cho Direct Post. */
-export type TiktokPrivacyLevel = 'SELF_ONLY' | 'PUBLIC_TO_EVERYONE'
+/** Mức riêng tư hợp lệ cho Direct Post (khớp @orh/shared). */
+export type TiktokPrivacyLevel = TikTokPrivacyLevel
+
+const TIKTOK_PRIVACY_LEVELS: TikTokPrivacyLevel[] = [
+  'PUBLIC_TO_EVERYONE',
+  'MUTUAL_FOLLOW_FRIENDS',
+  'FOLLOWER_OF_CREATOR',
+  'SELF_ONLY',
+]
 
 /**
- * Mức riêng tư dùng khi đăng video qua Direct Post.
- *
- * - Mặc định 'SELF_ONLY': bắt buộc khi app chưa qua audit TikTok — video đăng
- *   ở chế độ riêng tư, tài khoản TikTok phải để Private lúc đăng, và phải mở
- *   từng video sang Mọi người bằng tay (4 bước thủ công).
- * - 'PUBLIC_TO_EVERYONE': CHỈ đặt khi app đã được TikTok duyệt. Khi đó video
- *   đăng lên công khai ngay — không còn bước thủ công nào.
- *
- * Cách bật sau khi audit pass: Render dashboard → Environment →
- * TIKTOK_PRIVACY_LEVEL=PUBLIC_TO_EVERYONE → redeploy (không cần sửa code).
+ * Validate lựa chọn Direct Post do creator tự chốt trên UI.
+ * Fail-closed: không tự suy privacy, không tự bật interaction/disclosure,
+ * không đăng khi chưa xác nhận Music Usage Confirmation.
  */
-export function resolveTiktokPrivacyLevel(): TiktokPrivacyLevel {
-  return process.env.TIKTOK_PRIVACY_LEVEL === 'PUBLIC_TO_EVERYONE' ? 'PUBLIC_TO_EVERYONE' : 'SELF_ONLY'
+export function validateTikTokPublishOptions(
+  options: TikTokPublishOptions | undefined,
+  creator?: TikTokCreatorInfo,
+): TikTokPublishOptions {
+  if (!options || !TIKTOK_PRIVACY_LEVELS.includes(options.privacyLevel)) {
+    throw new OrhError(
+      'CONTENT_REJECTED',
+      'Hãy tải thông tin creator TikTok và tự chọn mức riêng tư trước khi đăng.',
+      false,
+      'tiktok',
+    )
+  }
+  if (creator && !creator.privacyLevelOptions.includes(options.privacyLevel)) {
+    throw new OrhError(
+      'CONTENT_REJECTED',
+      'Mức riêng tư đã chọn không còn nằm trong lựa chọn TikTok cho phép với tài khoản này. Hãy tải lại thông tin creator và chọn lại.',
+      false,
+      'tiktok',
+    )
+  }
+  if (!options.musicUsageConfirmed) {
+    throw new OrhError(
+      'CONTENT_REJECTED',
+      'Hãy xác nhận Music Usage Confirmation trước khi đăng TikTok.',
+      false,
+      'tiktok',
+    )
+  }
+  if (options.commercialContent && !options.brandOrganic && !options.brandContent) {
+    throw new OrhError(
+      'CONTENT_REJECTED',
+      'Đã bật khai báo nội dung thương mại: hãy chọn Your Brand và/hoặc Branded Content.',
+      false,
+      'tiktok',
+    )
+  }
+  if (!options.commercialContent && (options.brandOrganic || options.brandContent)) {
+    throw new OrhError(
+      'CONTENT_REJECTED',
+      'Khai báo thương mại đang tắt nhưng vẫn chọn Your Brand/Branded Content. Hãy kiểm tra lại.',
+      false,
+      'tiktok',
+    )
+  }
+  if (options.brandContent && options.privacyLevel === 'SELF_ONLY') {
+    throw new OrhError(
+      'CONTENT_REJECTED',
+      'Branded Content không được đăng ở chế độ Chỉ mình tôi (SELF_ONLY).',
+      false,
+      'tiktok',
+    )
+  }
+  return options
 }
+
 /**
  * Tính (chunk_size, total_chunk_count) cho TikTok FILE_UPLOAD.
  *
@@ -246,6 +298,62 @@ export class TikTokConnector implements SocialConnector {
     })
   }
 
+  /**
+   * Creator info mới nhất cho Direct Post UX: nickname/username để creator
+   * xác nhận đúng tài khoản đích, privacy_level_options động (không hardcode
+   * lựa chọn trên UI), trạng thái khóa comment/duet/stitch và giới hạn thời lượng.
+   */
+  async getTikTokCreatorInfo(connection: Connection): Promise<TikTokCreatorInfo> {
+    const token = decrypt(connection.encryptedAccessToken)
+    let res: Response
+    try {
+      res = await fetch(`${TIKTOK_API_BASE}/v2/post/publish/creator_info/query/`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json; charset=UTF-8',
+        },
+        body: JSON.stringify({}),
+        signal: AbortSignal.timeout(30000),
+      })
+    } catch (err) {
+      throw new OrhError(
+        'TRANSIENT_NETWORK_ERROR',
+        `Không tải được thông tin creator TikTok (${err instanceof Error ? err.message : String(err)}).`,
+        true,
+        'tiktok',
+      )
+    }
+    const d = (await res.json().catch(() => null)) as {
+      data?: {
+        creator_avatar_url?: string
+        creator_username?: string
+        creator_nickname?: string
+        privacy_level_options?: string[]
+        comment_disabled?: boolean
+        duet_disabled?: boolean
+        stitch_disabled?: boolean
+        max_video_post_duration_sec?: number
+      }
+      error?: { code?: string; message?: string }
+    } | null
+    if (!res.ok || d?.error?.code !== 'ok' || !d.data) {
+      throw tiktokApiError(res.status, d?.error?.code ?? '', d?.error?.message ?? '')
+    }
+    return {
+      creatorAvatarUrl: d.data.creator_avatar_url,
+      creatorUsername: d.data.creator_username,
+      creatorNickname: d.data.creator_nickname,
+      privacyLevelOptions: (d.data.privacy_level_options ?? []).filter(
+        (v): v is TikTokPrivacyLevel => TIKTOK_PRIVACY_LEVELS.includes(v as TikTokPrivacyLevel),
+      ),
+      commentDisabled: d.data.comment_disabled === true,
+      duetDisabled: d.data.duet_disabled === true,
+      stitchDisabled: d.data.stitch_disabled === true,
+      maxVideoPostDurationSec: d.data.max_video_post_duration_sec,
+    }
+  }
+
   async publish(input: PublishInput): Promise<PublishResult> {
     // TikTok Direct Post: đúng 1 video cho mỗi lần đăng.
     const kinds: MediaKind[] = input.mediaKinds?.length
@@ -261,7 +369,14 @@ export class TikTokConnector implements SocialConnector {
       )
     }
     const videoUrl = input.mediaUrls[videoIdx]
+    // Fail-closed trước mọi network/upload: creator phải tự chọn privacy,
+    // disclosure và xác nhận nhạc cho chính bài này.
+    const options = validateTikTokPublishOptions(input.tiktok)
     const token = decrypt(input.connection.encryptedAccessToken)
+    // Creator info tươi ngay trước init: privacy phải còn được phép và
+    // interaction bị creator khóa ở cấp tài khoản thì luôn disable.
+    const creator = await this.getTikTokCreatorInfo(input.connection)
+    validateTikTokPublishOptions(options, creator)
 
     // Tải video về server rồi upload chunk lên TikTok (FILE_UPLOAD).
     // PULL_FROM_URL yêu cầu verify quyền sở hữu domain — không dùng được
@@ -283,15 +398,13 @@ export class TikTokConnector implements SocialConnector {
         body: JSON.stringify({
           post_info: {
             title,
-            // App chưa audit → TikTok BẮT BUỘC SELF_ONLY (private).
-            // Khi app đã được duyệt: đặt env TIKTOK_PRIVACY_LEVEL=PUBLIC_TO_EVERYONE
-            // để video đăng công khai ngay, bỏ hẳn 4 bước thủ công.
-            privacy_level: resolveTiktokPrivacyLevel(),
-            disable_duet: false,
-            disable_comment: false,
-            disable_stitch: false,
-            brand_content_toggle: false,
-            brand_organic_toggle: false,
+            // Đúng lựa chọn thủ công của creator, đã đối chiếu creator_info.
+            privacy_level: options.privacyLevel,
+            disable_duet: creator.duetDisabled || !options.allowDuet,
+            disable_comment: creator.commentDisabled || !options.allowComment,
+            disable_stitch: creator.stitchDisabled || !options.allowStitch,
+            brand_content_toggle: options.commercialContent && options.brandContent,
+            brand_organic_toggle: options.commercialContent && options.brandOrganic,
           },
           source_info: {
             source: 'FILE_UPLOAD',
@@ -381,17 +494,16 @@ export class TikTokConnector implements SocialConnector {
         'tiktok',
       )
     }
+    const isPrivate = options.privacyLevel === 'SELF_ONLY'
     return {
       platformPostId: publishId,
-      status: resolveTiktokPrivacyLevel() === 'PUBLIC_TO_EVERYONE' ? 'published' : 'private',
+      status: isPrivate ? 'private' : 'published',
       warning:
-        resolveTiktokPrivacyLevel() === 'PUBLIC_TO_EVERYONE'
-          ? finalStatus === 'PUBLISH_COMPLETE'
-            ? 'Đã đăng công khai lên TikTok (app đã được duyệt).'
-            : 'Video đã được tải lên TikTok và đang chờ xử lý — hãy kiểm tra trong app TikTok.'
-          : finalStatus === 'PUBLISH_COMPLETE'
-            ? 'Đã đăng lên TikTok ở chế độ Riêng tư (luật của TikTok: app chưa qua kiểm duyệt chỉ được đăng private). Muốn đăng công khai, app cần được TikTok audit & duyệt — hoặc báo mình khi audit pass để bật chế độ công khai.'
-            : 'Video đã được tải lên TikTok và đang chờ xử lý — hãy kiểm tra trong app TikTok (mục video riêng tư). App chưa audit nên video chỉ ở chế độ Riêng tư.',
+        finalStatus === 'PUBLISH_COMPLETE'
+          ? isPrivate
+            ? 'Đã đăng lên TikTok ở chế độ Chỉ mình tôi theo lựa chọn của bạn.'
+            : 'Đã đăng lên TikTok theo mức riêng tư bạn đã chọn.'
+          : 'Video đã được tải lên TikTok và đang chờ xử lý — hãy kiểm tra trong app TikTok.',
     }
   }
 }

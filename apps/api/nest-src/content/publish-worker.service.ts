@@ -6,7 +6,7 @@ import { PublishWebhookService } from './publish-webhook.service'
 import { getConnector } from '../common/provider-registry'
 import { encrypt, TokenDecryptError } from '@orh/crypto'
 import { OrhError, detectMediaKind } from '@orh/shared'
-import type { Connection, Provider, PublishInput, MediaKind } from '@orh/shared'
+import type { Connection, Provider, PublishInput, MediaKind, TikTokPublishOptions } from '@orh/shared'
 
 /**
  * Publish worker — xử lý các Job publish content còn kẹt ở trạng thái 'pending'.
@@ -376,6 +376,7 @@ export class PublishWorkerService implements OnModuleInit, OnModuleDestroy {
 
   private async publishOnce(job: {
     id: string
+    publishOptionsJson?: string | null
     connection: {
       id: string
       workspaceId: string
@@ -511,11 +512,35 @@ export class PublishWorkerService implements OnModuleInit, OnModuleDestroy {
       `Publish job ${job.id}: ${mediaUrls.length} media [${mediaKinds.join(', ')}] → ${connection.provider}.`,
     )
 
+    let tiktok: TikTokPublishOptions | undefined
+    if (connection.provider === 'tiktok') {
+      try {
+        tiktok = job.publishOptionsJson
+          ? (JSON.parse(job.publishOptionsJson) as TikTokPublishOptions)
+          : undefined
+      } catch {
+        throw new OrhError(
+          'CONTENT_REJECTED',
+          'Lựa chọn đăng TikTok đã lưu bị hỏng. Hãy chọn lại privacy/disclosure và xác nhận nhạc.',
+          false,
+          'tiktok',
+        )
+      }
+      if (!tiktok) {
+        throw new OrhError(
+          'CONTENT_REJECTED',
+          'Chưa có lựa chọn Direct Post của creator. Hãy tải thông tin creator, tự chọn mức riêng tư/disclosure và xác nhận nhạc trước khi đăng.',
+          false,
+          'tiktok',
+        )
+      }
+    }
     const input: PublishInput = {
       connection: sharedConnection,
       caption,
       mediaUrls,
       mediaKinds,
+      tiktok,
     }
     if (typeof connector.publish !== 'function') {
       // Provider chỉ dùng để tạo nội dung (ví dụ Canva — công cụ thiết kế,

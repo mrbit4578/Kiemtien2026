@@ -7,6 +7,8 @@ import type {
   ApiConnection,
   ApiContentItem,
   PublishQueued,
+  TikTokCreatorInfo,
+  TikTokPublishOptions,
   AiProviderMeta,
   AiConnectionInfo,
   ChatMessage,
@@ -168,9 +170,10 @@ export function useContent() {
    * consent hợp lệ, rồi tạo Job idempotent (worker BullMQ xử lý tiếp).
    */
   const publish = useCallback(
-    async (id: string, connectionId: string) => {
+    async (id: string, connectionId: string, tiktok?: TikTokPublishOptions) => {
       const res = await api.post<PublishQueued>(`/content/${id}/publish`, {
         connectionId,
+        ...(tiktok ? { tiktok } : {}),
       })
       await refresh()
       return res
@@ -194,9 +197,10 @@ export function useContent() {
 
   /** Thử lại job publish đã thất bại (giữ idempotency key, chạy ngay). */
   const retryPublish = useCallback(
-    async (id: string, connectionId: string) => {
+    async (id: string, connectionId: string, tiktok?: TikTokPublishOptions) => {
       const res = await api.post<PublishQueued>(`/content/${id}/retry-publish`, {
         connectionId,
+        ...(tiktok ? { tiktok } : {}),
       })
       await refresh()
       return res
@@ -256,7 +260,13 @@ export function useContent() {
     [refresh],
   )
 
-  return { items, loading, error, refresh, create, approve, publish, updateContent, retryPublish, uploadImages, uploadVideos, removeContent, removeMany }
+  const fetchTikTokCreatorInfo = useCallback(async (connectionId: string) => {
+    return api.get<TikTokCreatorInfo>(
+      `/content/tiktok/creator-info?connectionId=${encodeURIComponent(connectionId)}`,
+    )
+  }, [])
+
+  return { items, loading, error, refresh, create, approve, publish, updateContent, retryPublish, fetchTikTokCreatorInfo, uploadImages, uploadVideos, removeContent, removeMany }
 }
 
 /* ─── AI Pro ─────────────────────────────────────────────────────────────── */

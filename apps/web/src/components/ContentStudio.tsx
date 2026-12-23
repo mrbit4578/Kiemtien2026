@@ -44,7 +44,7 @@ export interface ContentItem {
 
 import { useSession } from '../context/SessionContext'
 import { useContent, useConnections } from '../lib/hooks'
-import type { ApiContentItem } from '../lib/types'
+import type { ApiContentItem, TikTokCreatorInfo, TikTokPrivacyLevel, TikTokPublishOptions } from '../lib/types'
 
 const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
 
@@ -97,7 +97,7 @@ function toUiItem(a: ApiContentItem): ContentItem {
 
 export function ContentStudio() {
   const { sessionData, currentStep, startAutoPilot } = useSession()
-  const { items, loading, error, create, approve, publish, updateContent, retryPublish, uploadImages, uploadVideos, removeContent, removeMany } = useContent()
+  const { items, loading, error, create, approve, publish, updateContent, retryPublish, fetchTikTokCreatorInfo, uploadImages, uploadVideos, removeContent, removeMany } = useContent()
   const { connections } = useConnections()
   const activeConnections = useMemo(
     () => connections.filter((c) => c.status === 'active'),
@@ -134,6 +134,22 @@ export function ContentStudio() {
   // Sửa nội dung caption ngay trên thẻ bài viết: id đang sửa + bản nháp
   const [editingCaptionId, setEditingCaptionId] = useState<string | null>(null)
   const [captionDraft, setCaptionDraft] = useState('')
+  // TikTok Direct Post UX theo từng bài: privacy để trống (creator tự chọn),
+  // interaction/disclosure/music đều tắt/chưa xác nhận mặc định.
+  type TikTokDraft = Omit<TikTokPublishOptions, 'privacyLevel'> & { privacyLevel: TikTokPrivacyLevel | '' }
+  const emptyTikTokDraft = (): TikTokDraft => ({
+    privacyLevel: '',
+    allowComment: false,
+    allowDuet: false,
+    allowStitch: false,
+    commercialContent: false,
+    brandOrganic: false,
+    brandContent: false,
+    musicUsageConfirmed: false,
+  })
+  const [tiktokDrafts, setTiktokDrafts] = useState<Record<string, TikTokDraft>>({})
+  const [tiktokCreators, setTiktokCreators] = useState<Record<string, TikTokCreatorInfo>>({})
+  const [tiktokCreatorLoading, setTiktokCreatorLoading] = useState<Record<string, boolean>>({})
 
   /** Mở editor sửa lịch/media cho một bài viết, prefill theo dữ liệu hiện tại */
   const openScheduleEditor = (post: ContentItem) => {
@@ -207,6 +223,65 @@ export function ContentStudio() {
     )
   }
 
+  const selectedConnection = (post: ContentItem) =>
+    publishableConnections.find(
+      (c) => c.id === (publishConn[post.id] ?? post.lastJobConnectionId ?? publishableConnections[0]?.id),
+    )
+
+  const loadTikTokCreator = async (post: ContentItem) => {
+    const connection = selectedConnection(post)
+    if (!connection || connection.provider !== 'tiktok') return
+    setTiktokCreatorLoading((prev) => ({ ...prev, [post.id]: true }))
+    setOpError(null)
+    try {
+      const info = await fetchTikTokCreatorInfo(connection.id)
+      setTiktokCreators((prev) => ({ ...prev, [post.id]: info }))
+      // Không tự chọn privacy; chỉ bỏ lựa chọn cũ nếu TikTok không còn cho phép.
+      setTiktokDrafts((prev) => {
+        const draft = prev[post.id] ?? emptyTikTokDraft()
+        return {
+          ...prev,
+          [post.id]: {
+            ...draft,
+            privacyLevel:
+              draft.privacyLevel && info.privacyLevelOptions.includes(draft.privacyLevel)
+                ? draft.privacyLevel
+                : '',
+            allowComment: info.commentDisabled ? false : draft.allowComment,
+            allowDuet: info.duetDisabled ? false : draft.allowDuet,
+            allowStitch: info.stitchDisabled ? false : draft.allowStitch,
+          },
+        }
+      })
+    } catch (err) {
+      setOpError(err instanceof Error ? err.message : 'Không tải được thông tin creator TikTok.')
+    } finally {
+      setTiktokCreatorLoading((prev) => ({ ...prev, [post.id]: false }))
+    }
+  }
+
+  const tikTokOptionsFor = (post: ContentItem): TikTokPublishOptions | null => {
+    const draft = tiktokDrafts[post.id]
+    const creator = tiktokCreators[post.id]
+    if (!draft?.privacyLevel || !creator?.privacyLevelOptions.includes(draft.privacyLevel)) return null
+    if (!draft.musicUsageConfirmed) return null
+    if (draft.commercialContent && !draft.brandOrganic && !draft.brandContent) return null
+    if (draft.brandContent && draft.privacyLevel === 'SELF_ONLY') return null
+    return { ...draft, privacyLevel: draft.privacyLevel }
+  }
+
+  const updateTikTokDraft = (postId: string, patch: Partial<TikTokDraft>) => {
+    setTiktokDrafts((prev) => {
+      const draft = { ...(prev[postId] ?? emptyTikTokDraft()), ...patch }
+      if (!draft.commercialContent) {
+        draft.brandOrganic = false
+        draft.brandContent = false
+      }
+      if (draft.privacyLevel === 'SELF_ONLY') draft.brandContent = false
+      return { ...prev, [postId]: draft }
+    })
+  }
+
   /** Thử lại job publish đã thất bại (dùng connection của job cũ, fallback connection đang chọn) */
   const handleRetryPublish = (post: ContentItem) => {
     const connectionId = post.lastJobConnectionId ?? publishConn[post.id] ?? publishableConnections[0]?.id
@@ -214,7 +289,13 @@ export function ContentStudio() {
       setOpError('Chưa có connection nào để thử lại.')
       return
     }
-    runOp(post.id, () => retryPublish(post.id, connectionId), 'Đã đưa job vào queue — worker sẽ thử lại ngay.')
+    const connection = publishableConnections.find((c) => c.id === connectionId)
+    const tiktok = connection?.provider === 'tiktok' ? tikTokOptionsFor(post) : undefined
+    if (connection?.provider === 'tiktok' && !tiktok) {
+      setOpError('Hãy tải thông tin creator TikTok, tự chọn mức riêng tư/disclosure và xác nhận nhạc trước khi thử lại.')
+      return
+    }
+    runOp(post.id, () => retryPublish(post.id, connectionId, tiktok ?? undefined), 'Đã đưa job vào queue — worker sẽ thử lại ngay.')
   }
 
   // Upload ảnh: null = rảnh, 'editor' = đang upload trong editor sửa bài, 'create' = trong modal tạo bài
@@ -330,15 +411,22 @@ export function ContentStudio() {
       setDemoPosts((prev) => prev.map((p) => (p.id === id ? { ...p, status: 'published' } : p)))
       return
     }
-    const connectionId = publishConn[id] ?? publishableConnections[0]?.id
+    const post = posts.find((p) => p.id === id)
+    const connectionId = post ? selectedConnection(post)?.id : publishConn[id] ?? publishableConnections[0]?.id
     if (!connectionId) {
       setOpError('Chưa có tài khoản nào đang kết nối. Hãy kết nối OAuth trước khi publish.')
+      return
+    }
+    const connection = publishableConnections.find((c) => c.id === connectionId)
+    const tiktok = connection?.provider === 'tiktok' && post ? tikTokOptionsFor(post) : undefined
+    if (connection?.provider === 'tiktok' && !tiktok) {
+      setOpError('Hãy tải thông tin creator TikTok, tự chọn mức riêng tư/disclosure và xác nhận nhạc trước khi đăng.')
       return
     }
     // POST /content/:id/publish — backend kiểm tra approve + consent, tạo Job idempotent
     runOp(
       id,
-      () => publish(id, connectionId).then((r) => r),
+      () => publish(id, connectionId, tiktok ?? undefined).then((r) => r),
       'Đã đẩy vào queue publish (job đang chờ worker xử lý).',
     )
   }
@@ -648,6 +736,17 @@ export function ContentStudio() {
               ? { bg: 'bg-brand-amber/20 text-brand-amber border-brand-amber/30', label: 'CHỜ DUYỆT' }
               : { bg: 'bg-slate-700/40 text-slate-300 border-slate-600/30', label: 'BẢN NHÁP' }
           const busy = busyId === post.id
+          const selectedConn = selectedConnection(post)
+          const isTikTokSelected = selectedConn?.provider === 'tiktok'
+          const tikTokDraft = tiktokDrafts[post.id] ?? emptyTikTokDraft()
+          const tikTokCreator = tiktokCreators[post.id]
+          const tikTokReady = !isTikTokSelected || tikTokOptionsFor(post) !== null
+          const privacyLabels: Record<TikTokPrivacyLevel, string> = {
+            PUBLIC_TO_EVERYONE: 'Mọi người',
+            MUTUAL_FOLLOW_FRIENDS: 'Bạn bè theo dõi lẫn nhau',
+            FOLLOWER_OF_CREATOR: 'Người theo dõi',
+            SELF_ONLY: 'Chỉ mình tôi',
+          }
 
           return (
             <div
@@ -863,6 +962,98 @@ export function ContentStudio() {
                 </div>
               )}
 
+              {!DEMO_MODE && isTikTokSelected && (post.status === 'approved' || post.status === 'failed') && (
+                <div className="rounded-lg border border-cyan-500/30 bg-cyan-950/20 p-3 text-xs space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <strong className="text-cyan-200">Đăng trực tiếp lên TikTok</strong>
+                    <button
+                      type="button"
+                      onClick={() => loadTikTokCreator(post)}
+                      disabled={busy || tiktokCreatorLoading[post.id]}
+                      className="px-2.5 py-1 rounded bg-cyan-500/20 border border-cyan-500/40 text-cyan-200 disabled:opacity-50"
+                    >
+                      {tiktokCreatorLoading[post.id] ? 'Đang tải creator...' : tikTokCreator ? 'Tải lại thông tin creator' : 'Tải thông tin creator TikTok'}
+                    </button>
+                  </div>
+                  {tikTokCreator ? (
+                    <>
+                      <p className="text-slate-200">
+                        Tài khoản đích: <strong>{tikTokCreator.creatorNickname ?? tikTokCreator.creatorUsername ?? 'TikTok creator'}</strong>
+                        {tikTokCreator.creatorUsername ? ` (@${tikTokCreator.creatorUsername})` : ''}
+                        {tikTokCreator.maxVideoPostDurationSec ? ` · Tối đa ${tikTokCreator.maxVideoPostDurationSec} giây` : ''}
+                      </p>
+                      <fieldset>
+                        <legend className="font-semibold text-slate-200 mb-1">Mức riêng tư (bạn tự chọn, không mặc định)</legend>
+                        <div className="flex flex-wrap gap-3">
+                          {tikTokCreator.privacyLevelOptions.map((level) => (
+                            <label key={level} className="flex items-center gap-1.5 text-slate-200">
+                              <input
+                                type="radio"
+                                name={`tiktok-privacy-${post.id}`}
+                                checked={tikTokDraft.privacyLevel === level}
+                                onChange={() => updateTikTokDraft(post.id, { privacyLevel: level })}
+                              />
+                              {privacyLabels[level]}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                      <div className="flex flex-wrap gap-4">
+                        <label className="flex items-center gap-1.5 text-slate-200">
+                          <input type="checkbox" checked={tikTokDraft.allowComment} disabled={tikTokCreator.commentDisabled}
+                            onChange={(e) => updateTikTokDraft(post.id, { allowComment: e.target.checked })} />
+                          Cho phép bình luận{tikTokCreator.commentDisabled ? ' (tài khoản đã tắt)' : ''}
+                        </label>
+                        <label className="flex items-center gap-1.5 text-slate-200">
+                          <input type="checkbox" checked={tikTokDraft.allowDuet} disabled={tikTokCreator.duetDisabled}
+                            onChange={(e) => updateTikTokDraft(post.id, { allowDuet: e.target.checked })} />
+                          Cho phép Duet{tikTokCreator.duetDisabled ? ' (tài khoản đã tắt)' : ''}
+                        </label>
+                        <label className="flex items-center gap-1.5 text-slate-200">
+                          <input type="checkbox" checked={tikTokDraft.allowStitch} disabled={tikTokCreator.stitchDisabled}
+                            onChange={(e) => updateTikTokDraft(post.id, { allowStitch: e.target.checked })} />
+                          Cho phép Stitch{tikTokCreator.stitchDisabled ? ' (tài khoản đã tắt)' : ''}
+                        </label>
+                      </div>
+                      <div className="space-y-2">
+                        <label className="flex items-center gap-1.5 text-slate-200 font-semibold">
+                          <input type="checkbox" checked={tikTokDraft.commercialContent}
+                            onChange={(e) => updateTikTokDraft(post.id, { commercialContent: e.target.checked })} />
+                          Khai báo nội dung thương mại
+                        </label>
+                        {tikTokDraft.commercialContent && (
+                          <div className="pl-5 flex flex-wrap gap-4">
+                            <label className="flex items-center gap-1.5 text-slate-200">
+                              <input type="checkbox" checked={tikTokDraft.brandOrganic}
+                                onChange={(e) => updateTikTokDraft(post.id, { brandOrganic: e.target.checked })} />
+                              Your Brand (quảng bá thương hiệu của bạn)
+                            </label>
+                            <label className="flex items-center gap-1.5 text-slate-200">
+                              <input type="checkbox" checked={tikTokDraft.brandContent} disabled={tikTokDraft.privacyLevel === 'SELF_ONLY'}
+                                onChange={(e) => updateTikTokDraft(post.id, { brandContent: e.target.checked })} />
+                              Branded Content (hợp tác trả phí){tikTokDraft.privacyLevel === 'SELF_ONLY' ? ' — không dùng với Chỉ mình tôi' : ''}
+                            </label>
+                          </div>
+                        )}
+                      </div>
+                      <label className="flex items-start gap-1.5 text-slate-200">
+                        <input type="checkbox" className="mt-0.5" checked={tikTokDraft.musicUsageConfirmed}
+                          onChange={(e) => updateTikTokDraft(post.id, { musicUsageConfirmed: e.target.checked })} />
+                        <span>
+                          Tôi xác nhận quyền sử dụng nhạc theo{' '}
+                          <a className="text-cyan-300 underline" href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer">
+                            Music Usage Confirmation
+                          </a>{' '}
+                          của TikTok.
+                        </span>
+                      </label>
+                    </>
+                  ) : (
+                    <p className="text-slate-300">Tải thông tin creator để xác nhận đúng tài khoản và chọn mức riêng tư TikTok cho phép.</p>
+                  )}
+                </div>
+              )}
+
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-white/5">
                 <div className="flex items-center gap-2 text-xs text-slate-400">
                   <span>Kênh đích:</span>
@@ -896,12 +1087,18 @@ export function ContentStudio() {
 
                   {post.status === 'approved' && (
                     <>
-                      {!DEMO_MODE && publishableConnections.length > 1 && (
+                      {!DEMO_MODE && publishableConnections.length > 0 && (
                         <select
-                          value={publishConn[post.id] ?? publishableConnections[0]?.id ?? ''}
-                          onChange={(e) =>
+                          value={selectedConn?.id ?? ''}
+                          onChange={(e) => {
                             setPublishConn((prev) => ({ ...prev, [post.id]: e.target.value }))
-                          }
+                            setTiktokCreators((prev) => {
+                              const next = { ...prev }
+                              delete next[post.id]
+                              return next
+                            })
+                            updateTikTokDraft(post.id, { privacyLevel: '', musicUsageConfirmed: false })
+                          }}
                           className="text-xs bg-dark-950 border border-white/10 rounded-lg px-2 py-1.5 text-slate-200 focus:border-brand-emerald focus:outline-none"
                           title="Chọn tài khoản để publish"
                         >
@@ -914,7 +1111,7 @@ export function ContentStudio() {
                       )}
                       <button
                         onClick={() => handlePublish(post.id)}
-                        disabled={busy || (!DEMO_MODE && activeConnections.length === 0)}
+                        disabled={busy || (!DEMO_MODE && (activeConnections.length === 0 || !tikTokReady))}
                         title={!DEMO_MODE && activeConnections.length === 0 ? 'Cần kết nối tài khoản OAuth trước' : undefined}
                         className="px-3.5 py-1.5 rounded-lg bg-brand-emerald text-dark-950 font-bold text-xs flex items-center gap-1.5 hover:opacity-90 shadow-glow-emerald transition-all disabled:opacity-50"
                       >

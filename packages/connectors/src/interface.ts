@@ -8,6 +8,7 @@ import type {
   PublishResult,
   PermissionManifest,
   Provider,
+  TikTokCreatorInfo,
 } from '@orh/shared'
 
 /**
@@ -36,4 +37,7 @@ export interface SocialConnector {
 
   /** Publish nội dung (chỉ connector có capability này) */
   publish?(input: PublishInput): Promise<PublishResult>
+
+  /** TikTok Direct Post: creator_info mới nhất trước khi hiện/chốt UX đăng. */
+  getTikTokCreatorInfo?(connection: Connection): Promise<TikTokCreatorInfo>
 }
