@@ -27,6 +27,15 @@ export type AiProviderId =
 
 type ProviderKind = 'gemini' | 'openai-compatible' | 'anthropic' | 'tinyfish' | 'pollinations' | 'muse-router'
 
+/** Allowlist cứng FreeModel — chỉ baseUrl này + 4 model free, kiểm ở upstream cuối. */
+export const FREEMODEL_BASE_URL = 'https://freemodel.in/v1'
+export const FREEMODEL_FREE_MODELS = [
+  'deepseek-v4.1-flash-1017',
+  'gpt-6.2-astra',
+  'claude-haiku-5-5',
+  'glm-5.3-flash',
+] as const
+
 export interface AiProviderMeta {
   id: AiProviderId
   /** Tên hiển thị */
@@ -297,19 +306,14 @@ export const SUPPORTED_PROVIDERS: AiProviderMeta[] = [
     id: 'freemodel',
     name: 'FreeModel',
     keyUrl: 'https://freemodel.in/dashboard/api-keys',
-    models: [
-      'deepseek-v4.1-flash-1017',
-      'gpt-6.2-astra',
-      'claude-haiku-5-5',
-      'glm-5.3-flash',
-    ],
+    models: [...FREEMODEL_FREE_MODELS],
     // DeepSeek mặc định: trọng số token thấp nhất trong 4 model free,
     // tránh đốt hạn mức 1M token/tháng của gói Free (Astra tính trọng số cao).
     defaultModel: 'deepseek-v4.1-flash-1017',
     description:
       'Gateway chuẩn OpenAI, gói Free 1M token/tháng, 30 request/phút: DeepSeek V4.1 Flash, GPT-6.2 Astra, Claude Haiku 5.5, GLM-5.3 Flash. Tạo key tại freemodel.in → Dashboard → API Keys, hoặc dùng key hệ thống qua biến môi trường FREEMODEL_API_KEY ở backend.',
     keyNote: 'Gói Free 1M token/tháng',
-    baseUrl: 'https://freemodel.in/v1',
+    baseUrl: FREEMODEL_BASE_URL,
     kind: 'openai-compatible',
   },
 ]

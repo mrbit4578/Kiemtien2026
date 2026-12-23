@@ -80,4 +80,75 @@ describe('freemodel provider', () => {
       if (prev !== undefined) process.env.FREEMODEL_API_KEY = prev
     }
   })
+
+  it('key riêng invalid/disabled + có env → KHÔNG fallback env', async () => {
+    const prev = process.env.FREEMODEL_API_KEY
+    process.env.FREEMODEL_API_KEY = 'fm_test_only_not_real'
+    try {
+      for (const status of ['invalid', 'disabled']) {
+        const prisma = {
+          aiConnection: {
+            findMany: async () => [{ provider: 'freemodel', status, keyHint: '••••1234', validatedAt: null, lastUsedAt: null }],
+            findUnique: async () => ({ id: 'c1', provider: 'freemodel', status, keyCipher: 'x' }),
+          },
+        } as any
+        const svc = new AiService(prisma, { log: async () => ({}) } as any)
+        await assert.rejects(() => svc.getChatKey('ws1', 'freemodel'), /Chưa kết nối FreeModel/)
+        const list = await svc.list('ws1')
+        assert.equal(list.filter((c) => c.provider === 'freemodel').length, 1, 'không thêm bản env')
+        assert.equal(list[0].status, status)
+      }
+    } finally {
+      if (prev === undefined) delete process.env.FREEMODEL_API_KEY
+      else process.env.FREEMODEL_API_KEY = prev
+    }
+  })
+
+  it('model lạ của FreeModel bị chặn 400 trước khi gọi mạng', async () => {
+    const prev = process.env.FREEMODEL_API_KEY
+    process.env.FREEMODEL_API_KEY = 'fm_test_only_not_real'
+    const prevFetch = globalThis.fetch
+    let fetched = false
+    globalThis.fetch = (async () => { fetched = true; throw new Error('should not fetch') }) as any
+    try {
+      const prisma = { aiConnection: { findMany: async () => [], findUnique: async () => null } } as any
+      const svc = new AiService(prisma, { log: async () => ({}) } as any)
+      await assert.rejects(
+        () => svc.chat('ws1', { provider: 'freemodel', model: 'gpt-5-ultra', messages: [{ role: 'user', content: 'hi' }] } as any),
+        /không thuộc gói Free/,
+      )
+      assert.equal(fetched, false)
+    } finally {
+      globalThis.fetch = prevFetch
+      if (prev === undefined) delete process.env.FREEMODEL_API_KEY
+      else process.env.FREEMODEL_API_KEY = prev
+    }
+  })
+
+  it('key riêng decrypt lỗi + có env → không dùng env, lỗi gốc được ném', async () => {
+    const prev = process.env.FREEMODEL_API_KEY
+    process.env.FREEMODEL_API_KEY = 'fm_test_only_not_real'
+    const prevFetch = globalThis.fetch
+    let fetched = false
+    globalThis.fetch = (async () => { fetched = true; throw new Error('should not fetch') }) as any
+    try {
+      const conn = { id: 'c1', provider: 'freemodel', status: 'active', keyCipher: 'not-a-valid-cipher' }
+      const prisma = {
+        aiConnection: {
+          findMany: async () => [],
+          findUnique: async () => conn,
+        },
+      } as any
+      const svc = new AiService(prisma, { log: async () => ({}) } as any)
+      await assert.rejects(
+        () => svc.chat('ws1', { provider: 'freemodel', messages: [{ role: 'user', content: 'hi' }] } as any),
+        /giải mã key/,
+      )
+      assert.equal(fetched, false)
+    } finally {
+      globalThis.fetch = prevFetch
+      if (prev === undefined) delete process.env.FREEMODEL_API_KEY
+      else process.env.FREEMODEL_API_KEY = prev
+    }
+  })
 })
