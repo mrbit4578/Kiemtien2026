@@ -44,7 +44,20 @@ export const FALLBACK_PRIORITY: AiProviderId[] = [
   'xai',
   'groq',
   'moonshot',
+  'freemodel',
 ]
+
+/** connId giả cho key hệ thống FreeModel đọc từ env — không có bản ghi DB. */
+const FREEMODEL_ENV_CONN_ID = 'env:freemodel'
+
+/**
+ * Key FreeModel của hệ thống (backend env FREEMODEL_API_KEY) — chỉ dùng khi
+ * workspace chưa tự kết nối key FreeModel riêng. KHÔNG log giá trị này.
+ */
+function freemodelEnvKey(): string | null {
+  const key = process.env.FREEMODEL_API_KEY?.trim()
+  return key ? key : null
+}
 
 export interface EmbeddingKeyInfo {
   meta: AiProviderMeta
@@ -282,13 +295,32 @@ export class AiService {
       where: { workspaceId },
       orderBy: { provider: 'asc' },
     })
-    return conns.map((c) => ({
+    const list: Array<{
+      provider: string
+      status: string
+      keyHint: string
+      validatedAt: Date | null
+      lastUsedAt: Date | null
+    }> = conns.map((c) => ({
       provider: c.provider,
       status: c.status,
       keyHint: c.keyHint,
       validatedAt: c.validatedAt,
       lastUsedAt: c.lastUsedAt,
     }))
+    // Workspace chưa tự kết nối FreeModel nhưng backend có key hệ thống
+    // (FREEMODEL_API_KEY) → báo đã kết nối để UI chọn được provider/model.
+    // Chỉ hiện keyHint 'env', tuyệt đối không lộ giá trị key.
+    if (freemodelEnvKey() && !list.some((c) => c.provider === 'freemodel')) {
+      list.push({
+        provider: 'freemodel',
+        status: 'active',
+        keyHint: 'env',
+        validatedAt: null,
+        lastUsedAt: null,
+      })
+    }
+    return list
   }
 
   /** DELETE /ai/connections/:provider */
@@ -334,6 +366,9 @@ export class AiService {
       where: { workspaceId_provider: { workspaceId, provider: meta.id } },
     })
     if (!conn || conn.status !== 'active') {
+      // FreeModel: chưa có key riêng thì dùng key hệ thống ở backend env
+      const envKey = meta.id === 'freemodel' ? freemodelEnvKey() : null
+      if (envKey) return { meta, apiKey: envKey, connId: FREEMODEL_ENV_CONN_ID }
       throw new BadRequestException(
         `Chưa kết nối ${meta.name} hoặc key đã bị vô hiệu. Hãy kết nối lại ở Cài đặt → AI Pro.`,
       )
@@ -397,10 +432,13 @@ export class AiService {
       )
     }
 
-    await this.prisma.aiConnection.update({
-      where: { id: connId },
-      data: { lastUsedAt: new Date() },
-    })
+    // Key hệ thống từ env không có bản ghi DB → bỏ qua cập nhật lastUsedAt
+    if (connId !== FREEMODEL_ENV_CONN_ID) {
+      await this.prisma.aiConnection.update({
+        where: { id: connId },
+        data: { lastUsedAt: new Date() },
+      })
+    }
     await this.audit.log({
       workspaceId,
       actorId: workspaceId,
@@ -437,7 +475,12 @@ export class AiService {
     const conn = await this.prisma.aiConnection.findUnique({
       where: { workspaceId_provider: { workspaceId, provider: meta.id } },
     })
-    if (!conn || conn.status !== 'active') {
+    // FreeModel: chưa có key riêng thì dùng key hệ thống ở backend env
+    const envKey =
+      (!conn || conn.status !== 'active') && meta.id === 'freemodel'
+        ? freemodelEnvKey()
+        : null
+    if ((!conn || conn.status !== 'active') && !envKey) {
       throw new BadRequestException(
         `Chưa kết nối ${meta.name} hoặc key đã bị vô hiệu. Hãy kết nối lại ở Cài đặt → AI Pro.`,
       )
@@ -449,12 +492,12 @@ export class AiService {
     // Thử provider chính trước
     let primaryError: unknown = null
     try {
-      const apiKey = this.decryptConnKey(conn.keyCipher)
+      const apiKey = envKey ?? this.decryptConnKey(conn!.keyCipher)
       return await this.runSingleProviderChat(
         workspaceId,
         meta,
         apiKey,
-        conn.id,
+        envKey ? FREEMODEL_ENV_CONN_ID : conn!.id,
         model,
         dto.messages,
         maxTokens,
@@ -504,6 +547,39 @@ export class AiService {
         }
       } catch {
         // Thử provider tiếp theo
+      }
+    }
+
+    // Dự phòng cuối: FreeModel bằng key hệ thống ở backend env (nếu có
+    // và provider chính không phải FreeModel, workspace chưa tự kết nối)
+    const fbEnvKey = meta.id !== 'freemodel' ? freemodelEnvKey() : null
+    const fbMeta = getProviderMeta('freemodel')
+    if (
+      fbEnvKey &&
+      fbMeta &&
+      !others.some((c) => c.provider === 'freemodel' && c.status === 'active')
+    ) {
+      try {
+        const fbResult = await this.runSingleProviderChat(
+          workspaceId,
+          fbMeta,
+          fbEnvKey,
+          FREEMODEL_ENV_CONN_ID,
+          fbMeta.defaultModel,
+          dto.messages,
+          maxTokens,
+          ip,
+        )
+        return {
+          ...fbResult,
+          fallback: {
+            from: meta.id,
+            to: fbMeta.id,
+            reason: this.fallbackReason(primaryError),
+          },
+        }
+      } catch {
+        // Ném lỗi gốc bên dưới
       }
     }
 
@@ -734,9 +810,11 @@ export class AiService {
   ): HttpException {
     // Key bị thu hồi/sai → đánh dấu invalid cho ĐÚNG connection này để user biết cần kết nối lại
     if (res.status === 401 || res.status === 403) {
-      this.prisma.aiConnection
-        .update({ where: { id: connId }, data: { status: 'invalid' } })
-        .catch(() => {})
+      if (connId !== FREEMODEL_ENV_CONN_ID) {
+        this.prisma.aiConnection
+          .update({ where: { id: connId }, data: { status: 'invalid' } })
+          .catch(() => {})
+      }
       return new HttpException(
         `API key ${meta.name} đã bị từ chối (có thể đã bị thu hồi). Hãy kết nối lại key mới.`,
         HttpStatus.BAD_GATEWAY,
