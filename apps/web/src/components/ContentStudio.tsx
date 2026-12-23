@@ -1047,6 +1047,12 @@ export function ContentStudio() {
                           của TikTok.
                         </span>
                       </label>
+                      {tikTokDraft.brandContent && (
+                        <p className="text-slate-300">Bài sẽ được gắn nhãn hợp tác trả phí theo <a className="text-cyan-300 underline" href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noreferrer">Branded Content Policy</a> của TikTok.</p>
+                      )}
+                      {tikTokReady && tikTokDraft.privacyLevel && (
+                        <p className="text-cyan-100">Sẵn sàng đăng lên <strong>{tikTokCreator.creatorNickname ?? tikTokCreator.creatorUsername ?? 'TikTok creator'}</strong> với mức riêng tư <strong>{privacyLabels[tikTokDraft.privacyLevel]}</strong>. Chỉ bấm Post khi bạn đã kiểm tra caption và video.</p>
+                      )}
                     </>
                   ) : (
                     <p className="text-slate-300">Tải thông tin creator để xác nhận đúng tài khoản và chọn mức riêng tư TikTok cho phép.</p>
@@ -1097,7 +1103,7 @@ export function ContentStudio() {
                               delete next[post.id]
                               return next
                             })
-                            updateTikTokDraft(post.id, { privacyLevel: '', musicUsageConfirmed: false })
+                            setTiktokDrafts((prev) => ({ ...prev, [post.id]: emptyTikTokDraft() }))
                           }}
                           className="text-xs bg-dark-950 border border-white/10 rounded-lg px-2 py-1.5 text-slate-200 focus:border-brand-emerald focus:outline-none"
                           title="Chọn tài khoản để publish"
@@ -1116,7 +1122,7 @@ export function ContentStudio() {
                         className="px-3.5 py-1.5 rounded-lg bg-brand-emerald text-dark-950 font-bold text-xs flex items-center gap-1.5 hover:opacity-90 shadow-glow-emerald transition-all disabled:opacity-50"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        <span>{busy ? 'Đang đẩy...' : 'Đẩy Lên Queue Publish'}</span>
+                        <span>{busy ? 'Đang gửi...' : isTikTokSelected ? 'Post to TikTok' : 'Đẩy Lên Queue Publish'}</span>
                       </button>
                     </>
                   )}
