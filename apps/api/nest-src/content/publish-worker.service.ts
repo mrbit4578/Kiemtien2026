@@ -526,6 +526,9 @@ export class PublishWorkerService implements OnModuleInit, OnModuleDestroy {
           'tiktok',
         )
       }
+      if (tiktok && (typeof tiktok.privacyLevel !== 'string' || typeof tiktok.musicUsageConfirmed !== 'boolean')) {
+        throw new OrhError('CONTENT_REJECTED', 'Lựa chọn đăng TikTok đã lưu không hợp lệ. Hãy chọn lại privacy/disclosure và xác nhận nhạc.', false, 'tiktok')
+      }
       if (!tiktok) {
         throw new OrhError(
           'CONTENT_REJECTED',

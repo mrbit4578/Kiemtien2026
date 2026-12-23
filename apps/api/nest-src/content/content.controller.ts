@@ -44,6 +44,7 @@ import { requireWorkspaceId } from '../common/session'
 import { RequireWorkspaceRole, WorkspaceRoleGuard } from '../common/workspace-role.guard'
 import { fetchTimeout } from '../common/safe-fetch'
 import { getConnector } from '../common/provider-registry'
+import { encrypt } from '@orh/crypto'
 
 /**
  * Luồng content:
@@ -425,6 +426,21 @@ export class ContentController {
       createdAt: connection.createdAt,
     }
     try {
+      if (shared.expiresAt.getTime() < Date.now()) {
+        if (typeof connector.refresh !== 'function') throw new BadRequestException('Token TikTok đã hết hạn. Hãy kết nối lại tài khoản.')
+        const refreshed = await connector.refresh(shared)
+        shared.encryptedAccessToken = encrypt(refreshed.accessToken)
+        if (refreshed.refreshToken) shared.encryptedRefreshToken = encrypt(refreshed.refreshToken)
+        shared.expiresAt = refreshed.expiresAt
+        await this.prisma.connection.update({
+          where: { id: connection.id },
+          data: {
+            encryptedAccessToken: shared.encryptedAccessToken,
+            ...(shared.encryptedRefreshToken ? { encryptedRefreshToken: shared.encryptedRefreshToken } : {}),
+            expiresAt: shared.expiresAt,
+          },
+        })
+      }
       return await connector.getTikTokCreatorInfo(shared)
     } catch (err) {
       if (err instanceof OrhError) throw new BadRequestException(err.message)
@@ -540,6 +556,9 @@ export class ContentController {
     }
 
     const publishOptionsJson = assertTikTokOptions(connection.provider, dto.tiktok)
+    if (connection.provider === 'tiktok' && item.scheduledAt && item.scheduledAt.getTime() > Date.now() + 60_000) {
+      throw new BadRequestException('TikTok Direct Post cần creator xác nhận ngay trước khi đăng; hãy chuyển lịch sang Đăng ngay rồi chọn lại privacy/disclosure và xác nhận nhạc.')
+    }
 
     // Idempotency: 1 content + 1 connection chỉ có 1 job publish
     const idempotencyKey = `publish:${item.id}:${connection.id}`
@@ -630,9 +649,9 @@ export class ContentController {
     if (job.status !== 'failed' && job.status !== 'dead_letter') {
       throw new BadRequestException(`Job đang ở trạng thái ${job.status}, không cần thử lại.`)
     }
-    const publishOptionsJson = dto.tiktok
-      ? assertTikTokOptions(connection.provider, dto.tiktok)
-      : job.publishOptionsJson
+    // Retry là một lần đăng mới: không tái dùng privacy/disclosure/music
+    // confirmation cũ. Creator phải tải creator_info và xác nhận lại.
+    const publishOptionsJson = assertTikTokOptions(connection.provider, dto.tiktok)
     if (connection.provider === 'tiktok' && !publishOptionsJson) {
       throw new BadRequestException(
         'Hãy tải thông tin creator TikTok, tự chọn mức riêng tư/disclosure và xác nhận nhạc trước khi thử lại.',

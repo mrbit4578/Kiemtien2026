@@ -103,6 +103,9 @@ export function validateTikTokPublishOptions(
       'tiktok',
     )
   }
+  if (![options.allowComment, options.allowDuet, options.allowStitch, options.commercialContent, options.brandOrganic, options.brandContent, options.musicUsageConfirmed].every((v) => typeof v === 'boolean')) {
+    throw new OrhError('CONTENT_REJECTED', 'Lựa chọn đăng TikTok không hợp lệ. Hãy chọn lại trên màn hình Direct Post.', false, 'tiktok')
+  }
   if (!options.musicUsageConfirmed) {
     throw new OrhError(
       'CONTENT_REJECTED',
@@ -340,13 +343,17 @@ export class TikTokConnector implements SocialConnector {
     if (!res.ok || d?.error?.code !== 'ok' || !d.data) {
       throw tiktokApiError(res.status, d?.error?.code ?? '', d?.error?.message ?? '')
     }
+    const privacyLevelOptions = (d.data.privacy_level_options ?? []).filter(
+      (v): v is TikTokPrivacyLevel => TIKTOK_PRIVACY_LEVELS.includes(v as TikTokPrivacyLevel),
+    )
+    if (privacyLevelOptions.length === 0) {
+      throw new OrhError('CONTENT_REJECTED', 'TikTok không trả mức riêng tư nào cho tài khoản này. Hãy kiểm tra trạng thái tài khoản rồi tải lại thông tin creator.', false, 'tiktok')
+    }
     return {
       creatorAvatarUrl: d.data.creator_avatar_url,
       creatorUsername: d.data.creator_username,
       creatorNickname: d.data.creator_nickname,
-      privacyLevelOptions: (d.data.privacy_level_options ?? []).filter(
-        (v): v is TikTokPrivacyLevel => TIKTOK_PRIVACY_LEVELS.includes(v as TikTokPrivacyLevel),
-      ),
+      privacyLevelOptions,
       commentDisabled: d.data.comment_disabled === true,
       duetDisabled: d.data.duet_disabled === true,
       stitchDisabled: d.data.stitch_disabled === true,
