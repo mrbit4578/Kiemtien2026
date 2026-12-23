@@ -18,6 +18,7 @@ import {
   UseInterceptors,
   UploadedFiles,
   UseGuards,
+  Query,
 } from '@nestjs/common'
 import { FilesInterceptor } from '@nestjs/platform-express'
 import {
@@ -27,18 +28,22 @@ import {
   IsDateString,
   IsBoolean,
   MaxLength,
+  IsIn,
+  ValidateNested,
 } from 'class-validator'
+import { Type } from 'class-transformer'
 import type { Request } from 'express'
 import { createHash } from 'crypto'
 import { Prisma, PrismaClient } from '@prisma/client'
 import { OrhError } from '@orh/shared'
-import type { Provider } from '@orh/shared'
+import type { Provider, TikTokPublishOptions, Connection as SharedConnection } from '@orh/shared'
 import { isConsentRequired } from '@orh/policy'
 import { PrismaService } from '../prisma/prisma.service'
 import { AuditLogService } from '../audit/audit.service'
 import { requireWorkspaceId } from '../common/session'
 import { RequireWorkspaceRole, WorkspaceRoleGuard } from '../common/workspace-role.guard'
 import { fetchTimeout } from '../common/safe-fetch'
+import { getConnector } from '../common/provider-registry'
 
 /**
  * Luồng content:
@@ -76,9 +81,65 @@ class ApproveContentDto {
   note?: string
 }
 
+class TikTokPublishOptionsDto implements TikTokPublishOptions {
+  @IsIn(['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY'])
+  privacyLevel!: TikTokPublishOptions['privacyLevel']
+
+  @IsBoolean()
+  allowComment!: boolean
+
+  @IsBoolean()
+  allowDuet!: boolean
+
+  @IsBoolean()
+  allowStitch!: boolean
+
+  @IsBoolean()
+  commercialContent!: boolean
+
+  @IsBoolean()
+  brandOrganic!: boolean
+
+  @IsBoolean()
+  brandContent!: boolean
+
+  @IsBoolean()
+  musicUsageConfirmed!: boolean
+}
+
 class PublishContentDto {
   @IsString()
   connectionId!: string
+
+  /** Bắt buộc khi connection là TikTok; creator tự chọn trên UI, không mặc định. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => TikTokPublishOptionsDto)
+  tiktok?: TikTokPublishOptionsDto
+}
+
+/** Validate Direct Post ở API trước khi tạo job (connector validate lại lần cuối). */
+function assertTikTokOptions(provider: string, options?: TikTokPublishOptions): string | null {
+  if (provider !== 'tiktok') {
+    if (options) throw new BadRequestException('Lựa chọn TikTok chỉ dùng cho connection TikTok.')
+    return null
+  }
+  if (!options?.privacyLevel) {
+    throw new BadRequestException('Hãy tải thông tin creator TikTok và tự chọn mức riêng tư trước khi đăng.')
+  }
+  if (!options.musicUsageConfirmed) {
+    throw new BadRequestException('Hãy xác nhận Music Usage Confirmation trước khi đăng TikTok.')
+  }
+  if (options.commercialContent && !options.brandOrganic && !options.brandContent) {
+    throw new BadRequestException('Đã bật khai báo thương mại: hãy chọn Your Brand và/hoặc Branded Content.')
+  }
+  if (!options.commercialContent && (options.brandOrganic || options.brandContent)) {
+    throw new BadRequestException('Khai báo thương mại đang tắt nhưng vẫn chọn Your Brand/Branded Content.')
+  }
+  if (options.brandContent && options.privacyLevel === 'SELF_ONLY') {
+    throw new BadRequestException('Branded Content không được đăng ở chế độ Chỉ mình tôi (SELF_ONLY).')
+  }
+  return JSON.stringify(options)
 }
 
 class UpdateScheduleDto {
@@ -318,6 +379,59 @@ export class ContentController {
     return { urls }
   }
 
+  /**
+   * GET /content/tiktok/creator-info?connectionId=... — creator_info mới nhất
+   * để UI hiện nickname tài khoản đích, privacy options động và khóa interaction.
+   */
+  @Get('tiktok/creator-info')
+  async tiktokCreatorInfo(
+    @Query('connectionId') connectionId: string,
+    @Session() session: any,
+  ) {
+    const workspaceId = requireWorkspaceId(session)
+    if (!connectionId) throw new BadRequestException('Thiếu connectionId.')
+    const connection = await this.prisma.connection.findFirst({
+      where: { id: connectionId, workspaceId },
+    })
+    if (!connection) throw new NotFoundException('Không tìm thấy connection.')
+    if (connection.provider !== 'tiktok') {
+      throw new BadRequestException('Connection này không phải TikTok.')
+    }
+    if (connection.status !== 'active') {
+      throw new BadRequestException(`Connection đang ở trạng thái ${connection.status}.`)
+    }
+    try {
+      await assertConsent(this.prisma, session.userId, connection.provider, connection.scopesJson)
+    } catch (err) {
+      if (err instanceof OrhError && err.code === 'CONSENT_REQUIRED') {
+        throw new ForbiddenException(err.message)
+      }
+      throw err
+    }
+    const connector = getConnector('tiktok')
+    if (typeof connector.getTikTokCreatorInfo !== 'function') {
+      throw new ServiceUnavailableException('TikTok creator info chưa sẵn sàng.')
+    }
+    const shared: SharedConnection = {
+      id: connection.id,
+      workspaceId: connection.workspaceId,
+      provider: 'tiktok',
+      providerUserId: connection.providerUserId,
+      encryptedAccessToken: connection.encryptedAccessToken,
+      encryptedRefreshToken: connection.encryptedRefreshToken ?? undefined,
+      expiresAt: connection.expiresAt,
+      scopesJson: connection.scopesJson,
+      status: connection.status as SharedConnection['status'],
+      createdAt: connection.createdAt,
+    }
+    try {
+      return await connector.getTikTokCreatorInfo(shared)
+    } catch (err) {
+      if (err instanceof OrhError) throw new BadRequestException(err.message)
+      throw err
+    }
+  }
+
   /** GET /content — danh sách content của workspace (kèm job publish mới nhất để hiện lỗi) */
   @Get()
   async list(@Session() session: any) {
@@ -425,6 +539,8 @@ export class ContentController {
       throw err
     }
 
+    const publishOptionsJson = assertTikTokOptions(connection.provider, dto.tiktok)
+
     // Idempotency: 1 content + 1 connection chỉ có 1 job publish
     const idempotencyKey = `publish:${item.id}:${connection.id}`
     try {
@@ -433,7 +549,7 @@ export class ContentController {
       if (existing && (existing.status === 'failed' || existing.status === 'dead_letter')) {
         const reset = await this.prisma.job.update({
           where: { id: existing.id },
-          data: { status: 'pending', nextRunAt: null, lastError: null, attempts: 0 },
+          data: { status: 'pending', nextRunAt: null, lastError: null, attempts: 0, publishOptionsJson },
         })
         await this.audit.log({
           workspaceId,
@@ -457,6 +573,7 @@ export class ContentController {
           workspaceId,
           status: 'pending',
           nextRunAt: item.scheduledAt,
+          publishOptionsJson,
         },
       })
 
@@ -513,9 +630,17 @@ export class ContentController {
     if (job.status !== 'failed' && job.status !== 'dead_letter') {
       throw new BadRequestException(`Job đang ở trạng thái ${job.status}, không cần thử lại.`)
     }
+    const publishOptionsJson = dto.tiktok
+      ? assertTikTokOptions(connection.provider, dto.tiktok)
+      : job.publishOptionsJson
+    if (connection.provider === 'tiktok' && !publishOptionsJson) {
+      throw new BadRequestException(
+        'Hãy tải thông tin creator TikTok, tự chọn mức riêng tư/disclosure và xác nhận nhạc trước khi thử lại.',
+      )
+    }
     const updated = await this.prisma.job.update({
       where: { id: job.id },
-      data: { status: 'pending', nextRunAt: null, lastError: null },
+      data: { status: 'pending', nextRunAt: null, lastError: null, publishOptionsJson },
     })
     await this.prisma.contentItem.update({
       where: { id: item.id },

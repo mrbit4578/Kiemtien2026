@@ -51,6 +51,36 @@ export interface AnalyticsOverview {
   lastUpdated: string
 }
 
+export type TikTokPrivacyLevel =
+  | 'PUBLIC_TO_EVERYONE'
+  | 'MUTUAL_FOLLOW_FRIENDS'
+  | 'FOLLOWER_OF_CREATOR'
+  | 'SELF_ONLY'
+
+/** GET /content/tiktok/creator-info */
+export interface TikTokCreatorInfo {
+  creatorAvatarUrl?: string
+  creatorUsername?: string
+  creatorNickname?: string
+  privacyLevelOptions: TikTokPrivacyLevel[]
+  commentDisabled: boolean
+  duetDisabled: boolean
+  stitchDisabled: boolean
+  maxVideoPostDurationSec?: number
+}
+
+/** Lựa chọn Direct Post creator tự chốt cho từng bài (privacy không mặc định). */
+export interface TikTokPublishOptions {
+  privacyLevel: TikTokPrivacyLevel
+  allowComment: boolean
+  allowDuet: boolean
+  allowStitch: boolean
+  commercialContent: boolean
+  brandOrganic: boolean
+  brandContent: boolean
+  musicUsageConfirmed: boolean
+}
+
 /** POST /content/:id/publish — trả về khi tạo job thành công */
 export interface PublishQueued {
   id: string

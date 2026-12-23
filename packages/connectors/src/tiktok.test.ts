@@ -131,6 +131,30 @@ describe('TikTokConnector.publish — Direct Post (init → chunk PUT → status
   }
 
   const VIDEO_URL = 'https://res.cloudinary.com/demo/video/upload/v1/abc.mp4'
+  const creatorInfo = {
+    json: {
+      error: { code: 'ok', message: '' },
+      data: {
+        creator_username: 'creator1',
+        creator_nickname: 'Creator One',
+        privacy_level_options: ['PUBLIC_TO_EVERYONE', 'SELF_ONLY'],
+        comment_disabled: true,
+        duet_disabled: false,
+        stitch_disabled: false,
+        max_video_post_duration_sec: 600,
+      },
+    },
+  }
+  const directPostOptions = {
+    privacyLevel: 'SELF_ONLY',
+    allowComment: true,
+    allowDuet: false,
+    allowStitch: false,
+    commercialContent: false,
+    brandOrganic: false,
+    brandContent: false,
+    musicUsageConfirmed: true,
+  }
 
   it('không có video → CONTENT_REJECTED, message rõ ràng', async () => {
     const c = new TikTokConnector()
@@ -152,6 +176,7 @@ describe('TikTokConnector.publish — Direct Post (init → chunk PUT → status
     const videoBytes = new TextEncoder().encode('fake-mp4-bytes').buffer
     mockSequence(
       [
+        creatorInfo,
         { headers: { 'content-length': '14' }, arrayBuffer: videoBytes },
         {
           json: {
@@ -172,29 +197,34 @@ describe('TikTokConnector.publish — Direct Post (init → chunk PUT → status
       caption: 'hello #tiktok',
       mediaUrls: [VIDEO_URL],
       mediaKinds: ['video'],
+      tiktok: directPostOptions,
     } as never)
     assert.equal(res.platformPostId, 'pub_123')
     assert.equal(res.status, 'private')
-    assert.match(res.warning ?? '', /Riêng tư/)
+    assert.match(res.warning ?? '', /Chỉ mình tôi/)
     // init gọi đúng endpoint TikTok
-    assert.match(String(seen[1].url), /open\.tiktokapis\.com\/v2\/post\/publish\/video\/init\//)
-    const initBody = JSON.parse(seen[1].init.body)
+    assert.match(String(seen[0].url), /creator_info\/query/)
+    assert.match(String(seen[2].url), /open\.tiktokapis\.com\/v2\/post\/publish\/video\/init\//)
+    const initBody = JSON.parse(seen[2].init.body)
     assert.equal(initBody.post_info.privacy_level, 'SELF_ONLY')
+    assert.equal(initBody.post_info.disable_comment, true) // creator khóa comment dù UI allow
+    assert.equal(initBody.post_info.disable_duet, true)
+    assert.equal(initBody.post_info.brand_content_toggle, false)
     assert.equal(initBody.source_info.source, 'FILE_UPLOAD')
     assert.equal(initBody.source_info.video_size, 14)
     // chunk PUT: đúng upload_url + Content-Range bytes 0-13/14
-    assert.equal(seen[2].url, 'https://upload.example/put?x=1')
-    assert.equal(seen[2].init.method, 'PUT')
-    assert.equal(seen[2].init.headers['Content-Range'], 'bytes 0-13/14')
+    assert.equal(seen[3].url, 'https://upload.example/put?x=1')
+    assert.equal(seen[3].init.method, 'PUT')
+    assert.equal(seen[3].init.headers['Content-Range'], 'bytes 0-13/14')
   })
 
-  it('TIKTOK_PRIVACY_LEVEL=PUBLIC_TO_EVERYONE → init dùng public, status published (dùng sau khi app được duyệt)', async () => {
+  it('creator tự chọn PUBLIC_TO_EVERYONE + disclosure → init dùng public/brand toggles, status published', async () => {
     const seen: Array<{ url: unknown; init: any }> = []
     const videoBytes = new TextEncoder().encode('fake-mp4-bytes').buffer
-    process.env.TIKTOK_PRIVACY_LEVEL = 'PUBLIC_TO_EVERYONE'
     try {
       mockSequence(
         [
+          creatorInfo,
           { headers: { 'content-length': '14' }, arrayBuffer: videoBytes },
           {
             json: {
@@ -215,18 +245,26 @@ describe('TikTokConnector.publish — Direct Post (init → chunk PUT → status
         caption: 'public video',
         mediaUrls: [VIDEO_URL],
         mediaKinds: ['video'],
+        tiktok: {
+          ...directPostOptions,
+          privacyLevel: 'PUBLIC_TO_EVERYONE',
+          commercialContent: true,
+          brandOrganic: true,
+          brandContent: true,
+        },
       } as never)
-      const initBody = JSON.parse(seen[1].init.body)
+      const initBody = JSON.parse(seen[2].init.body)
       assert.equal(initBody.post_info.privacy_level, 'PUBLIC_TO_EVERYONE')
+      assert.equal(initBody.post_info.brand_organic_toggle, true)
+      assert.equal(initBody.post_info.brand_content_toggle, true)
       assert.equal(res.status, 'published')
-      assert.match(res.warning ?? '', /công khai/)
-    } finally {
-      delete process.env.TIKTOK_PRIVACY_LEVEL
-    }
+      assert.match(res.warning ?? '', /mức riêng tư bạn đã chọn/)
+    } finally {}
   })
 
   it('init trả scope_not_authorized → PROVIDER_REAUTH_REQUIRED, hướng dẫn Kết nối lại', async () => {
     mockSequence([
+      creatorInfo,
       { headers: { 'content-length': '14' }, arrayBuffer: new TextEncoder().encode('x'.repeat(14)).buffer },
       { json: { error: { code: 'scope_not_authorized', message: 'scope not authorized', log_id: 'l' } } },
     ])
@@ -237,6 +275,7 @@ describe('TikTokConnector.publish — Direct Post (init → chunk PUT → status
         caption: 'c',
         mediaUrls: [VIDEO_URL],
         mediaKinds: ['video'],
+        tiktok: directPostOptions,
       } as never)
       .catch((e: unknown) => e)
     assert.ok(err instanceof OrhError)
@@ -246,6 +285,7 @@ describe('TikTokConnector.publish — Direct Post (init → chunk PUT → status
 
   it('init trả unaudited_client_can_only_post_to_private_accounts → PROVIDER_REVIEW_REQUIRED', async () => {
     mockSequence([
+      creatorInfo,
       { headers: { 'content-length': '14' }, arrayBuffer: new TextEncoder().encode('x'.repeat(14)).buffer },
       {
         json: {
@@ -264,11 +304,43 @@ describe('TikTokConnector.publish — Direct Post (init → chunk PUT → status
         caption: 'c',
         mediaUrls: [VIDEO_URL],
         mediaKinds: ['video'],
+        tiktok: directPostOptions,
       } as never)
       .catch((e: unknown) => e)
     assert.ok(err instanceof OrhError)
     assert.equal((err as { code: string }).code, 'PROVIDER_REVIEW_REQUIRED')
     assert.match((err as Error).message, /Riêng tư/)
+  })
+})
+
+describe('validateTikTokPublishOptions — Direct Post fail-closed', () => {
+  const { validateTikTokPublishOptions } = createRequire(__filename)('./tiktok')
+  const base = {
+    privacyLevel: 'SELF_ONLY',
+    allowComment: false,
+    allowDuet: false,
+    allowStitch: false,
+    commercialContent: false,
+    brandOrganic: false,
+    brandContent: false,
+    musicUsageConfirmed: true,
+  }
+  it('thiếu privacy/music/disclosure hoặc branded+SELF_ONLY đều bị chặn', () => {
+    assert.throws(() => validateTikTokPublishOptions(undefined), /tự chọn mức riêng tư/)
+    assert.throws(() => validateTikTokPublishOptions({ ...base, musicUsageConfirmed: false }), /Music Usage/)
+    assert.throws(() => validateTikTokPublishOptions({ ...base, commercialContent: true }), /Your Brand/)
+    assert.throws(
+      () => validateTikTokPublishOptions({ ...base, commercialContent: true, brandContent: true }),
+      /SELF_ONLY/,
+    )
+    assert.throws(
+      () =>
+        validateTikTokPublishOptions(
+          { ...base, privacyLevel: 'PUBLIC_TO_EVERYONE' },
+          { privacyLevelOptions: ['SELF_ONLY'] },
+        ),
+      /không còn nằm trong/,
+    )
   })
 })
 

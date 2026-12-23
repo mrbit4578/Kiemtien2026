@@ -137,6 +137,7 @@ model Job {
   nextRunAt       DateTime?
   lastError       String?
   workspaceId     String
+  publishOptionsJson String? // JSON lựa chọn Direct Post (TikTok) do creator tự chốt
 
   connection    Connection  @relation(fields: [connectionId], references: [id])
   contentItem   ContentItem? @relation(fields: [contentItemId], references: [id])
