@@ -17,6 +17,11 @@ export class HealthController {
       service: 'kiemtien2026-api',
       uptimeSec: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
+      // Publish worker chạy in-process: lộ trạng thái để kiểm chứng live
+      // (job kẹt pending 24/12/2026 vì service live tắt worker còn service
+      // giữ worker đã suspended).
+      publishWorkerEnabled:
+        (process.env.PUBLISH_WORKER_ENABLED ?? 'true').toLowerCase() !== 'false',
     }
   }
 }
