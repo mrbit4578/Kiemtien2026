@@ -40,7 +40,7 @@ function MindmapLeafNode({
   const detailId = `${idPrefix}-mindmap-detail-${node.id}`
 
   return (
-    <div className="relative pl-4">
+    <div className="relative pl-4" style={{ minWidth: 'min(260px, 100%)' }}>
       {/* Đường nối nhánh con */}
       <span
         aria-hidden="true"
@@ -93,7 +93,7 @@ function MindmapLeafNode({
         {isOpen && (
           <div id={detailId} className="px-4 pb-4 pt-2 border-t border-brand-emerald/20 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-mono px-2 py-0.5 rounded-md bg-dark-950/80 border border-white/10 text-brand-cyan">
+              <span className="inline-flex items-center gap-1.5 max-w-full break-all text-[11px] font-mono px-2 py-0.5 rounded-md bg-dark-950/80 border border-white/10 text-brand-cyan">
                 Route: {node.href}
               </span>
               <span className="text-[11px] text-slate-400">Bấm lại vào nút để đóng</span>
@@ -284,11 +284,11 @@ export function GuideMindmap({ idPrefix = 'guide', defaultOpenNodeId = 'ket-noi'
       {/* Bố cục Mindmap: Nhánh Trái <-> Nút Trung Tâm <-> Nhánh Phải */}
       <div
         id={mapBodyId}
-        className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-5"
+        className="grid grid-cols-1 min-[1400px]:grid-cols-[minmax(280px,1fr)_auto_minmax(280px,1fr)] items-start gap-5"
       >
-        {/* Nút gốc trung tâm hiển thị trên đầu ở mobile, ở giữa trên desktop */}
-        <div className="order-1 lg:order-2 flex flex-col items-center justify-center lg:sticky lg:top-24 lg:py-8">
-          <div className="hidden lg:block w-px h-8 bg-gradient-to-b from-transparent to-brand-emerald/50" aria-hidden="true" />
+        {/* Nút gốc trung tâm: trên đầu khi <1400px (1 cột), ở giữa khi >=1400px (3 cột) */}
+        <div className="order-1 min-[1400px]:order-2 flex flex-col items-center justify-center min-[1400px]:sticky min-[1400px]:top-24 min-[1400px]:py-8">
+          <div className="hidden min-[1400px]:block w-px h-8 bg-gradient-to-b from-transparent to-brand-emerald/50" aria-hidden="true" />
           <button
             type="button"
             onClick={handleToggleAllBranches}
@@ -321,7 +321,7 @@ export function GuideMindmap({ idPrefix = 'guide', defaultOpenNodeId = 'ket-noi'
               {allBranchesOpen ? 'Bấm để thu gọn' : 'Bấm để mở hết'}
             </span>
           </button>
-          <div className="hidden lg:flex items-center gap-3 mt-3 text-[11px] text-slate-400">
+          <div className="hidden min-[1400px]:flex items-center gap-3 mt-3 text-[11px] text-slate-400">
             <span>← Thiết lập & AI</span>
             <span className="w-1.5 h-1.5 rounded-full bg-brand-emerald" aria-hidden="true" />
             <span>Sản xuất & Theo dõi →</span>
@@ -329,7 +329,7 @@ export function GuideMindmap({ idPrefix = 'guide', defaultOpenNodeId = 'ket-noi'
         </div>
 
         {/* Cột nhánh bên trái */}
-        <div className="order-2 lg:order-1 min-w-0 space-y-4">
+        <div className="order-2 min-[1400px]:order-1 min-w-0 space-y-4">
           {leftBranches.map((branch) => (
             <MindmapBranchColumn
               key={branch.id}
