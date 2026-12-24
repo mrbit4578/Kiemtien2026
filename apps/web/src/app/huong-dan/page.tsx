@@ -17,6 +17,8 @@ import {
   CheckCircle2,
   Circle,
   MousePointerClick,
+  Clapperboard,
+  Info,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -53,7 +55,7 @@ const BRANCHES: Branch[] = [
         icon: ShieldCheck,
         color: 'from-amber-500 to-orange-400',
         tagline: 'Kho khóa OAuth: nơi "cắm" tài khoản mạng xã hội vào hệ thống',
-        lamGi: 'Kết nối tài khoản mạng xã hội (Instagram, Facebook, TikTok…) qua OAuth để Content Studio có thể đăng bài thay bạn. Token được mã hóa AES-256, không ai đọc được.',
+        lamGi: 'Kết nối Instagram, Facebook, TikTok, Google, GitHub, Canva qua OAuth. Hết hạn consent thì bấm Kết Nối Lại ngay trên thẻ, không cần rút quyền trước.',
         steps: [
           'Mở trang, chọn mạng xã hội cần kết nối, bấm "Kết nối".',
           'Đăng nhập và bấm "Cho phép" trên trang của mạng xã hội đó.',
@@ -67,7 +69,7 @@ const BRANCHES: Branch[] = [
         icon: KeyRound,
         color: 'from-yellow-500 to-amber-400',
         tagline: 'Chìa khóa AI: nạp API key để dùng AI Chat, Copilot, RAG',
-        lamGi: 'Thêm API key của nhà cung cấp AI (Google Gemini, OpenAI…) để mở khóa toàn bộ tính năng AI trong hệ thống.',
+        lamGi: 'Thêm API key AI hoặc dùng FreeModel có sẵn 4 model miễn phí (GPT-6.2 Astra, DeepSeek V4.1 Flash, Claude Haiku 5.5, GLM-5.3 Flash).',
         steps: [
           'Mở trang AI Pro, chọn nhà cung cấp AI.',
           'Dán API key lấy từ trang của nhà cung cấp đó.',
@@ -135,16 +137,26 @@ const BRANCHES: Branch[] = [
       {
         id: 'content',
         href: '/content',
-        label: 'Content Studio',
+        label: 'Content Studio + TikTok Direct Post',
         icon: CalendarClock,
         color: 'from-emerald-500 to-teal-400',
         tagline: 'Xưởng nội dung: nháp → duyệt → lên lịch → đăng tự động',
-        lamGi: 'Quản lý vòng đời bài viết: tạo nháp (tay hoặc từ AI), gắn ảnh/video, duyệt, đẩy vào queue — worker tự đăng lên mạng xã hội đúng giờ.',
+        lamGi: 'Quản lý vòng đời bài viết: tạo nháp, gắn ảnh/video, duyệt, đẩy queue. TikTok Direct Post: tải creator, chọn privacy bằng tay, khai báo thương mại, xác nhận Music Usage rồi Post to TikTok.',
         steps: [
           'Bấm "Tạo Bài Viết Mới" hoặc nhận nháp từ AI Chat/Copilot.',
           'Bấm "Tải ảnh lên" để gắn ảnh (nhiều ảnh = đăng carousel Instagram).',
-          'Bấm "Đẩy Lên Queue Publish" — bài tự đăng, xem kết quả ở tab "Đã xuất bản".',
+          'TikTok: chọn tài khoản tiktok, Tải creator, chọn Chỉ mình tôi/Mọi người, disclosure + music, Post to TikTok.',
         ],
+      },
+      {
+        id: 'video-ugc',
+        href: '/video-faceless',
+        label: 'Video Faceless & UGC',
+        icon: Clapperboard,
+        color: 'from-rose-500 to-orange-400',
+        tagline: 'Series UGC 7 ngày, nhân vật nhất quán',
+        lamGi: 'Tạo nhân vật UGC nhất quán và series 7 ngày: kịch bản, prompt video 9:16 và caption cho từng ngày.',
+        steps: ['Tạo nhân vật UGC.', 'Tạo series 7 ngày từ sản phẩm/chủ đề.', 'Mở từng ngày, quay/dựng theo prompt rồi đưa vào Content Studio.'],
       },
       {
         id: 'campaigns',
@@ -319,6 +331,15 @@ export default function HuongDanPage() {
             Xong! Bạn đã nắm toàn bộ luồng vận hành cơ bản.
           </p>
         )}
+      </section>
+
+      <section className="rounded-3xl border border-white/10 bg-white/[0.02] p-5 md:p-7 overflow-x-auto">
+        <div className="min-w-[720px] grid grid-cols-[1fr_auto_1fr] items-center gap-4">
+          <div className="space-y-3">{BRANCHES.slice(0,2).map(b=>(<div key={b.id}><p className={`text-right text-[13px] font-extrabold ${b.color}`}>{b.title}</p><div className="mt-2 space-y-2">{b.nodes.map(n=>(<button key={n.id} onClick={()=>setOpenId(n.id)} className="ml-auto flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-2 text-[12.5px] font-bold text-white hover:border-emerald-400/40"><n.icon className="w-4 h-4 text-emerald-300"/>{n.label}</button>))}</div></div>))}</div>
+          <Link href="/gioi-thieu" className="w-36 h-36 rounded-full bg-gradient-to-br from-emerald-400 to-cyan-500 text-slate-950 flex flex-col items-center justify-center text-center p-4 shadow-glow-emerald hover:scale-105 transition-transform"><Info className="w-6 h-6"/><span className="font-extrabold text-[14px] leading-tight mt-1">OpenRemoteHub</span><span className="text-[11px] font-semibold">Bấm xem giới thiệu</span></Link>
+          <div className="space-y-3">{BRANCHES.slice(2).map(b=>(<div key={b.id}><p className={`text-[13px] font-extrabold ${b.color}`}>{b.title}</p><div className="mt-2 space-y-2">{b.nodes.map(n=>(<button key={n.id} onClick={()=>setOpenId(n.id)} className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-2 text-[12.5px] font-bold text-white hover:border-emerald-400/40"><n.icon className="w-4 h-4 text-emerald-300"/>{n.label}</button>))}</div></div>))}</div>
+        </div>
+        <p className="text-center text-[12.5px] text-slate-500 mt-4">Bấm một nút trên mindmap → chi tiết mở ngay bên dưới, rồi bấm “Mở trang” để tới đúng nơi.</p>
       </section>
 
       {/* Tree / mindmap */}
