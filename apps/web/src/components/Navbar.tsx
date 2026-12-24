@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { useEffect, useRef } from 'react'
 import { 
   LayoutDashboard, 
   Bot, 
@@ -25,6 +26,31 @@ import { useSession } from '../context/SessionContext'
 
 export function Navbar() {
   const pathname = usePathname()
+  const navRef = useRef<HTMLElement | null>(null)
+  const mobileNavRef = useRef<HTMLDivElement | null>(null)
+
+  // Cuộn lăn chuột trên menu = chạy ngang qua/lại, không cần click kéo.
+  // Listener non-passive để chặn cuộn trang khi menu còn cuộn ngang được;
+  // tới đầu/cuối menu thì trả cuộn lại cho trang.
+  useEffect(() => {
+    const attach = (el: HTMLElement | null) => {
+      if (!el) return () => {}
+      const onWheel = (e: WheelEvent) => {
+        if (el.scrollWidth <= el.clientWidth) return
+        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
+        if (!delta) return
+        const max = el.scrollWidth - el.clientWidth
+        const next = Math.min(max, Math.max(0, el.scrollLeft + delta))
+        if (next === el.scrollLeft) return
+        e.preventDefault()
+        el.scrollTo({ left: next, behavior: 'smooth' })
+      }
+      el.addEventListener('wheel', onWheel, { passive: false })
+      return () => el.removeEventListener('wheel', onWheel)
+    }
+    const cleanups = [attach(navRef.current), attach(mobileNavRef.current)]
+    return () => cleanups.forEach((fn) => fn())
+  }, [])
   const { revenue, isAutoPilotRunning, user, sessionLoading, logout } = useSession()
 
   const navItems = [
@@ -68,7 +94,7 @@ export function Navbar() {
 
         {/* Navigation Tabs — cuộn ngang thay vì tràn/clipped: 13 mục không vừa 1 hàng
             ở màn 1280px, trước đây các mục cuối bị đẩy ra ngoài vùng bấm được. */}
-        <nav className="hidden lg:flex items-center gap-1 overflow-x-auto whitespace-nowrap flex-1 min-w-0 mx-4 scrollbar-none">
+        <nav ref={navRef} className="hidden lg:flex items-center gap-1 overflow-x-auto whitespace-nowrap flex-1 min-w-0 mx-4 scrollbar-none">
           {navItems.map((item) => {
             const Icon = item.icon
             const isActive = pathname === item.href || (item.href !== '/' && pathname?.startsWith(item.href))
@@ -139,7 +165,7 @@ export function Navbar() {
       </div>
 
       {/* Mobile Submenu Bar */}
-      <div className="lg:hidden flex items-center overflow-x-auto px-4 py-2 border-t border-white/5 gap-2 scrollbar-none">
+      <div ref={mobileNavRef} className="lg:hidden flex items-center overflow-x-auto px-4 py-2 border-t border-white/5 gap-2 scrollbar-none">
         {navItems.map((item) => {
           const Icon = item.icon
           const isActive = pathname === item.href
