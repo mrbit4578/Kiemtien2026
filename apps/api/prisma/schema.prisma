@@ -497,6 +497,7 @@ model OAuthPending {
   id String @id @default(cuid())
   stateHash String @unique
   workspaceId String
+  userId String?
   provider String
   encryptedCodeVerifier String
   redirectUri String

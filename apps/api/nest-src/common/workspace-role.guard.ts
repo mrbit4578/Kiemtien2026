@@ -22,7 +22,7 @@ export const RequireWorkspaceRole = (...roles: WorkspaceRole[]) =>
  * Fail-closed: thiếu session → 401; không phải thành viên/không đủ role → 403.
  */
 export async function assertWorkspaceRole(
-  prisma: Pick<PrismaService, 'workspaceMember'>,
+  prisma: Pick<PrismaService, 'workspaceMember' | 'workspace'>,
   session: { workspaceId?: string; userId?: string } | undefined | null,
   allowed: readonly WorkspaceRole[],
 ): Promise<WorkspaceRole> {
@@ -35,7 +35,24 @@ export async function assertWorkspaceRole(
     where: { workspaceId_userId: { workspaceId, userId } },
     select: { role: true },
   })
-  if (!member) throw new ForbiddenException('Bạn không thuộc workspace này.')
+  if (!member) {
+    // Workspace cũ tạo qua OAuth có thể thiếu dòng thành viên dù user là chủ
+    // → revoke bị 403 im lặng. Chủ workspace được phép và được bù dòng member.
+    const ws = await prisma.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { ownerId: true },
+    })
+    if (ws?.ownerId !== userId) {
+      throw new ForbiddenException('Bạn không thuộc workspace này.')
+    }
+    await prisma.workspaceMember.create({
+      data: { workspaceId, userId, role: 'owner' },
+    }).catch(() => undefined)
+    if (!allowed.includes('owner')) {
+      throw new ForbiddenException(`Cần quyền ${allowed.join('/')} của workspace (bạn là owner).`)
+    }
+    return 'owner'
+  }
   const role = member.role as WorkspaceRole
   if (!allowed.includes(role)) {
     throw new ForbiddenException(`Cần quyền ${allowed.join('/')} của workspace (bạn là ${role}).`)

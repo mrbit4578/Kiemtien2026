@@ -116,6 +116,15 @@ export class ConnectionsController {
       },
     })
 
+    // Rút luôn consent của user đang thao tác cho provider này, để lần
+    // kết nối lại với scope hẹp hơn không dùng ké consent cũ.
+    if (session?.userId) {
+      await this.prisma.consent.updateMany({
+        where: { userId: session.userId, provider: row.provider, revokedAt: null },
+        data: { revokedAt: new Date() },
+      })
+    }
+
     await this.audit.log({
       workspaceId,
       actorId: workspaceId,

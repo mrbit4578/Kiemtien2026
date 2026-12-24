@@ -104,7 +104,7 @@ export function useConnections() {
   /** Rút quyền: revoke token ở provider + xóa token trong DB (API thật) */
   const revoke = useCallback(
     async (id: string) => {
-      await api.post<{ revoked: boolean; id: string }>(`/connections/${id}/revoke`)
+      await api.post<{ revoked: boolean; id: string }>(`/connections/${id}/revoke`, {})
       await refresh()
     },
     [refresh],

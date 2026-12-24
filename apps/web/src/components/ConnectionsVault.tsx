@@ -47,7 +47,7 @@ const PROVIDER_CATALOG: ProviderMeta[] = [
     id: 'tiktok',
     label: 'TikTok Login Kit & Creator',
     description: 'Đăng video lên kênh TikTok (Chế độ Private review an toàn).',
-    scopes: ['user.info.basic', 'video.upload'],
+    scopes: ['user.info.basic', 'video.publish'],
     encryption: 'AES-256-GCM Envelope',
   },
   {
@@ -99,6 +99,7 @@ export function ConnectionsVault() {
     useConnections()
   const [actionLogs, setActionLogs] = useState<string[]>([])
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
 
   const byProvider = new Map<string, ApiConnection>()
   for (const c of connections) {
@@ -137,11 +138,16 @@ export function ConnectionsVault() {
       return
     }
     setBusyId(conn.id)
+    setActionError(null)
     try {
       await revoke(conn.id)
       addLog(`🗑️ Đã rút quyền ${label} (revoke ở provider + xóa token trong DB).`)
     } catch (err) {
-      addLog(`❌ Rút quyền ${label} thất bại: ${err instanceof Error ? err.message : 'lỗi không xác định'}`)
+      const msg = err instanceof Error ? err.message : 'lỗi không xác định'
+      // Hiện lỗi ngay trên trang — chỉ ghi nhật ký dưới cùng khiến nút
+      // trông như không phản hồi.
+      setActionError(`Rút quyền ${label} thất bại: ${msg}`)
+      addLog(`❌ Rút quyền ${label} thất bại: ${msg}`)
     } finally {
       setBusyId(null)
     }
@@ -236,6 +242,13 @@ export function ConnectionsVault() {
           </div>
         )}
 
+        {actionError && (
+          <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-red-300 shrink-0 mt-0.5" />
+            <div className="text-xs text-slate-300">{actionError}</div>
+          </div>
+        )}
+
         {unauthorized && !loading && (
           <div className="p-4 rounded-xl bg-brand-cyan/10 border border-brand-cyan/30 flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-brand-cyan shrink-0 mt-0.5" />
@@ -294,26 +307,35 @@ export function ConnectionsVault() {
                 </div>
               </div>
 
-              <div>
-                {isConnected && conn ? (
-                  <button
-                    onClick={() => handleRevoke(conn, p.label)}
-                    disabled={busy}
-                    className="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/30 disabled:opacity-50"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{busy ? 'Đang xử lý...' : 'Rút Quyền (Revoke)'}</span>
-                  </button>
-                ) : isReauth ? (
-                  <button
-                    onClick={() => handleConnect(p.id)}
-                    className="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 bg-brand-amber text-dark-950 hover:opacity-90"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Xác Thực Lại</span>
-                  </button>
+              <div className="flex flex-wrap gap-2">
+                {conn && conn.status !== 'revoked' ? (
+                  <>
+                    {/* Kết nối lại LUÔN hiện khi đã có connection: consent cũ
+                        có thể không còn hợp lệ dù trạng thái vẫn 'active',
+                        người dùng cần đường cấp quyền lại mà không phải
+                        rút quyền trước. */}
+                    <button
+                      type="button"
+                      onClick={() => handleConnect(p.id)}
+                      disabled={busy}
+                      className="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 bg-brand-emerald text-dark-950 hover:opacity-90 shadow-glow-emerald disabled:opacity-50"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Kết Nối Lại</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRevoke(conn, p.label)}
+                      disabled={busy}
+                      className="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/30 disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{busy ? 'Đang xử lý...' : 'Rút Quyền (Revoke)'}</span>
+                    </button>
+                  </>
                 ) : (
                   <button
+                    type="button"
                     onClick={() => handleConnect(p.id)}
                     className="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 bg-brand-emerald text-dark-950 hover:opacity-90 shadow-glow-emerald"
                   >
