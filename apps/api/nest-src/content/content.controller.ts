@@ -642,6 +642,12 @@ export class ContentController {
       where: { id: dto.connectionId, workspaceId },
     })
     if (!connection) throw new NotFoundException('Không tìm thấy connection.')
+    if (connection.status !== 'active') {
+      throw new BadRequestException(
+        `Connection đang ở trạng thái ${connection.status}. Hãy kết nối lại tài khoản trước khi thử lại.`,
+      )
+    }
+    await assertConsent(this.prisma, session.userId, connection.provider, connection.scopesJson)
 
     const idempotencyKey = `publish:${item.id}:${connection.id}`
     const job = await this.prisma.job.findUnique({ where: { idempotencyKey } })

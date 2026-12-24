@@ -59,7 +59,9 @@ async function request<T>(
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       // Quan trọng: gửi session cookie để backend nhận diện workspace
       credentials: 'include',
-      headers: asForm ? undefined : { 'Content-Type': 'application/json' },
+      // Không body thì không gửi Content-Type JSON — body rỗng + JSON
+      // khiến một số server/proxy trả 400 (vd POST revoke không body).
+      headers: asForm || body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body:
         body !== undefined
           ? asForm

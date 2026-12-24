@@ -56,7 +56,10 @@ export class AuthService {
     const connector = getConnector(providerName)
 
     const workspaceId = session?.workspaceId
-    if (!workspaceId) throw new BadRequestException('Session không hợp lệ: thiếu workspaceId.')
+    const userId = session?.userId
+    if (!workspaceId || !userId) {
+      throw new BadRequestException('Session không hợp lệ: thiếu workspace/user. Hãy đăng nhập lại rồi kết nối.')
+    }
 
     const { codeVerifier, codeChallenge } = generatePkce()
     const redirectUri = this.callbackUrl(providerName)
@@ -67,11 +70,11 @@ export class AuthService {
       redirectUri,
     })
 
-    session.oauthPending = oauthState
+    session.oauthPending = { ...oauthState, userId }
     await this.prisma.oAuthPending.upsert({
       where: { stateHash: createHash('sha256').update(oauthState.value).digest('hex') },
-      create: { stateHash: createHash('sha256').update(oauthState.value).digest('hex'), workspaceId, provider: providerName, encryptedCodeVerifier: encrypt(codeVerifier), redirectUri, expiresAt: new Date(Date.now()+10*60*1000) },
-      update: { workspaceId, provider: providerName, encryptedCodeVerifier: encrypt(codeVerifier), redirectUri, expiresAt: new Date(Date.now()+10*60*1000) },
+      create: { stateHash: createHash('sha256').update(oauthState.value).digest('hex'), workspaceId, userId, provider: providerName, encryptedCodeVerifier: encrypt(codeVerifier), redirectUri, expiresAt: new Date(Date.now()+10*60*1000) },
+      update: { workspaceId, userId, provider: providerName, encryptedCodeVerifier: encrypt(codeVerifier), redirectUri, expiresAt: new Date(Date.now()+10*60*1000) },
     })
     // KHÔNG log codeVerifier hay state.value
 
@@ -116,7 +119,7 @@ export class AuthService {
     if (!pending) {
       const row = await this.prisma.oAuthPending.findUnique({ where: { stateHash: createHash('sha256').update(receivedState).digest('hex') } })
       if (row && row.provider === providerName && row.expiresAt.getTime() > Date.now()) {
-        pending = { value: receivedState, workspaceId: row.workspaceId, provider: row.provider, codeVerifier: decrypt(row.encryptedCodeVerifier), redirectUri: row.redirectUri, expiresAt: row.expiresAt.getTime() }
+        pending = { value: receivedState, workspaceId: row.workspaceId, userId: row.userId ?? undefined, provider: row.provider, codeVerifier: decrypt(row.encryptedCodeVerifier), redirectUri: row.redirectUri, expiresAt: row.expiresAt.getTime() }
       }
     }
     if (!pending) throw new BadRequestException('Không tìm thấy OAuth session.')
@@ -221,10 +224,35 @@ export class AuthService {
         update: {},
       })
 
-      // 7. Consent: ghi nhận grant. Chỉ tạo record mới khi cần
-      //    (scope mới / policy đổi version / consent cũ đã revoke)
+      // 7. Consent: ghi nhận grant cho USER ĐANG ĐĂNG NHẬP (pending/session),
+      //    KHÔNG phải user suy ra từ identity provider — TikTok/Facebook/IG
+      //    không trả email nên user đó là synthetic, publish kiểm consent
+      //    theo session.userId sẽ không bao giờ khớp (lỗi mọi nền tảng).
+      const consentUserId: string | undefined = pending.userId ?? session?.userId
+      if (!consentUserId) {
+        throw new BadRequestException('Session không hợp lệ: thiếu user. Hãy đăng nhập lại rồi kết nối lại.')
+      }
+      // Workspace cũ tạo qua OAuth có thể thiếu dòng thành viên → revoke bị
+      // guard 403. Bù dòng thành viên cho user vừa kết nối (owner nếu là
+      // chủ workspace hoặc workspace chưa có thành viên nào).
+      const existingMember = await this.prisma.workspaceMember.findUnique({
+        where: { workspaceId_userId: { workspaceId, userId: consentUserId } },
+      })
+      if (!existingMember) {
+        const [ws, memberCount] = await Promise.all([
+          this.prisma.workspace.findUnique({ where: { id: workspaceId }, select: { ownerId: true } }),
+          this.prisma.workspaceMember.count({ where: { workspaceId } }),
+        ])
+        await this.prisma.workspaceMember.create({
+          data: {
+            workspaceId,
+            userId: consentUserId,
+            role: ws?.ownerId === consentUserId || memberCount === 0 ? 'owner' : 'member',
+          },
+        })
+      }
       const latest = await this.prisma.consent.findFirst({
-        where: { userId: user.id, provider: providerName, revokedAt: null },
+        where: { userId: consentUserId, provider: providerName, revokedAt: null },
         orderBy: { grantedAt: 'desc' },
       })
       const existing = latest
@@ -233,7 +261,7 @@ export class AuthService {
       if (isConsentRequired(existing, tokenSet.scopes)) {
         await this.prisma.consent.create({
           data: {
-            userId: user.id,
+            userId: consentUserId,
             provider: providerName,
             purpose: 'oauth_connect',
             scopesJson: tokenSet.scopes,
@@ -276,7 +304,7 @@ export class AuthService {
 
       await this.audit.log({
         workspaceId,
-        actorId: user.id,
+        actorId: consentUserId,
         action: 'oauth_connected',
         provider: providerName,
         entityType: 'connection',
