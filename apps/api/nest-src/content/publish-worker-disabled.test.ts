@@ -1,5 +1,5 @@
 /**
- * Test A3 — service phụ (docker) phải tắt publish worker.
+ * Test A3 — chỉ một service được chạy publish worker (docker, service live).
  *
  * Bất biến: khi PUBLISH_WORKER_ENABLED=false thì onModuleInit KHÔNG reset job
  * 'running' về 'pending' và KHÔNG dựng interval poll. Nếu vi phạm, deploy
@@ -111,12 +111,12 @@ suite('A3 — PUBLISH_WORKER_ENABLED=false tắt poller', () => {
     }
   })
 
-  it('render.yaml: chỉ service docker tắt worker, service node không có biến này', () => {
+  it('render.yaml: docker (service live) bật worker, node cũ tắt worker', () => {
     const yaml = readFileSync(resolve(__dirname, '../../../../render.yaml'), 'utf8')
     const dockerBlock = yaml.split('name: kiemtien2026-api-docker')[1] ?? ''
-    assert.match(dockerBlock, /PUBLISH_WORKER_ENABLED[\s\S]*?value: "false"/)
+    assert.match(dockerBlock, /PUBLISH_WORKER_ENABLED[\s\S]*?value: "true"/)
     const nodeBlock = yaml.split('name: kiemtien2026-api\n')[1]?.split('- type: web')[0] ?? ''
     assert.notEqual(nodeBlock, '', 'phải tách được block service node')
-    assert.doesNotMatch(nodeBlock, /PUBLISH_WORKER_ENABLED/)
+    assert.match(nodeBlock, /PUBLISH_WORKER_ENABLED[\s\S]*?value: "false"/)
   })
 })

@@ -47,6 +47,9 @@ services:
         value: https://api.mrbit-kiemtien.com/auth/tiktok/callback # rieng TikTok: cung second-level domain voi www.mrbit-kiemtien.com (reviewer yeu cau), khong doi API_URL chung
       - key: FREEMODEL_API_KEY
         sync: false # key FreeModel hệ thống (gói Free) — nhập tay trên Render, KHÔNG ghi vào repo; workspace tự kết nối key riêng ở AI Pro thì ưu tiên key riêng
+      # Service node cũ đã suspended (24/12/2026) — KHÔNG giữ publish worker ở đây nữa.
+      - key: PUBLISH_WORKER_ENABLED
+        value: "false"
 
   # ── Service Docker: API + Concat video renderer (sidecar, 1 image) ─────────
   # Render KHÔNG cho đổi runtime của service đã tạo → thêm service mới chạy
@@ -126,9 +129,11 @@ services:
       - key: CONCAT_AUTOSTART
         value: "true" # API tự spawn `concat-cli serve` khi khởi động
       # ── Publish worker ──
-      # CHỈ service kiemtien2026-api (node) được chạy publish worker. Hai service
-      # dùng chung 1 DB: nếu cả hai cùng poll `jobs` thì mỗi lần deploy service
-      # này, onModuleInit của service kia reset mọi job `running` về `pending`
-      # → job đang publish bị chạy lại và có thể đăng trùng bài.
+      # Service Docker là service API duy nhất còn live (node cũ suspended
+      # 24/12/2026) nên worker PHẢI chạy ở đây, nếu không job publish kẹt
+      # pending vĩnh viễn. Chỉ một service được bật worker để tránh reset
+      # job `running` của nhau gây đăng trùng.
+      # LƯU Ý: env trên Render dashboard ghi đè blueprint — phải đặt
+      # PUBLISH_WORKER_ENABLED=true trên service này khi deploy.
       - key: PUBLISH_WORKER_ENABLED
-        value: "false"
+        value: "true"
