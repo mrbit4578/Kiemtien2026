@@ -67,7 +67,7 @@ function LeftNavLink({
       onClick={onNavigate}
       aria-current={active ? 'page' : undefined}
       aria-label={collapsed ? item.label : undefined}
-      title={collapsed ? item.label : undefined}
+      title={item.label}
       className={`relative flex items-center ${
         collapsed ? 'justify-center px-2.5' : 'gap-3 px-3.5'
       } py-2.5 rounded-xl text-[13px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-emerald ${
@@ -88,7 +88,7 @@ function LeftNavLink({
       />
       {!collapsed && (
         <>
-          <span className="flex-1 leading-tight truncate">{item.label}</span>
+          <span className="flex-1 min-w-0 leading-tight break-words">{item.label}</span>
           {item.badge && (
             <span
               className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase border shrink-0 ${badgeClasses(
@@ -436,7 +436,7 @@ export function Navbar({
               }
               aria-expanded={rightDrawerOpen}
               aria-controls="mobile-right-drawer"
-              className="xl:hidden inline-flex items-center gap-1.5 px-2.5 sm:px-3 h-10 rounded-xl border border-white/10 bg-dark-900/80 text-slate-200 hover:text-white hover:border-brand-cyan/40 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-emerald"
+              className="min-[1400px]:hidden inline-flex items-center gap-1.5 px-2.5 sm:px-3 h-10 rounded-xl border border-white/10 bg-dark-900/80 text-slate-200 hover:text-white hover:border-brand-cyan/40 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-emerald"
             >
               <Compass className="w-4 h-4 text-brand-cyan shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Ngữ cảnh</span>
@@ -656,11 +656,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Footer />
         </div>
 
-        {/* SIDEBAR PHẢI — Nội dung ngữ cảnh theo trang (Desktop xl+) */}
+        {/* SIDEBAR PHẢI — Nội dung ngữ cảnh theo trang (chỉ >=1400px; dưới đó tự thu vào drawer để nhường chỗ cho nội dung/mindmap) */}
         <aside
           id="right-context-sidebar"
           aria-label="Menu ngữ cảnh và hỗ trợ theo trang"
-          className={`hidden xl:flex flex-col shrink-0 sticky top-16 h-[calc(100vh-4rem)] border-l border-white/10 bg-dark-950/75 backdrop-blur-xl transition-[width] duration-200 ${
+          className={`hidden min-[1400px]:flex flex-col shrink-0 sticky top-16 h-[calc(100vh-4rem)] border-l border-white/10 bg-dark-950/75 backdrop-blur-xl transition-[width] duration-200 ${
             rightCollapsed ? 'w-14' : 'w-72'
           }`}
         >
@@ -785,9 +785,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* DRAWER PHẢI NGỮ CẢNH TRÊN MOBILE / TABLET / LAPTOP NHỎ (< xl) */}
+      {/* DRAWER PHẢI NGỮ CẢNH TRÊN MOBILE / TABLET / LAPTOP (< 1400px) */}
       {rightDrawerOpen && (
-        <div className="xl:hidden fixed inset-0 z-[60] flex justify-end">
+        <div className="min-[1400px]:hidden fixed inset-0 z-[60] flex justify-end">
           <div
             aria-hidden="true"
             onClick={() => setRightDrawerOpen(false)}
