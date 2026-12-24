@@ -13,6 +13,28 @@ export const API_BASE_URL =
 /** Trần thời gian mặc định của một request (ms). Backend treo → nhánh lỗi, không quay mãi. */
 const REQUEST_TIMEOUT_MS = 20_000
 
+/** Các route công khai được phép truy cập khi chưa đăng nhập (không redirect 401 về /login). */
+export const PUBLIC_PATHS = [
+  '/',
+  '/gioi-thieu',
+  '/huong-dan',
+  '/bang-gia',
+  '/faq',
+  '/terms',
+  '/privacy',
+  '/login',
+  '/register',
+] as const
+
+export function isPublicPath(pathname: string): boolean {
+  const clean = pathname.split('?')[0]?.split('#')[0]?.replace(/\/+$/, '') || '/'
+  return (
+    (PUBLIC_PATHS as readonly string[]).includes(clean) ||
+    clean.startsWith('/login/') ||
+    clean.startsWith('/register/')
+  )
+}
+
 export class ApiError extends Error {
   /** HTTP status; 0 = không kết nối được tới server (network error) */
   status: number
@@ -88,10 +110,7 @@ async function request<T>(
     // Không redirect khi đang ở /login hoặc /register để form hiện được lỗi,
     // và không redirect vòng lặp.
     if (typeof window !== 'undefined') {
-      const path = window.location.pathname
-      const publicPaths = ['/', '/terms', '/privacy', '/bang-gia', '/faq', '/huong-dan', '/login', '/register']
-      const onPublicPage = publicPaths.includes(path) || path.startsWith('/login') || path.startsWith('/register')
-      if (!onPublicPage) {
+      if (!isPublicPath(window.location.pathname)) {
         window.location.href = '/login'
       }
     }

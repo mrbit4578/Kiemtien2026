@@ -1,7 +1,6 @@
 import type { Metadata } from 'next'
 import './globals.css'
-import { Navbar } from '../components/Navbar'
-import { Footer } from '../components/Footer'
+import { AppShell } from '../components/Navbar'
 import { SessionProvider } from '../context/SessionContext'
 
 export const metadata: Metadata = {
@@ -16,11 +15,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="vi" className="dark">
       <body className="bg-dark-950 text-slate-100 min-h-screen flex flex-col tech-grid antialiased">
         <SessionProvider>
-          <Navbar />
-          <div className="flex-1 w-full px-4 sm:px-6 lg:pl-64 lg:pr-6 xl:pr-72 py-8">
-            <div className="max-w-[1400px] mx-auto w-full">{children}</div>
-          </div>
-          <div className="lg:pl-60 xl:pr-64"><Footer /></div>
+          <AppShell>{children}</AppShell>
         </SessionProvider>
       </body>
     </html>
